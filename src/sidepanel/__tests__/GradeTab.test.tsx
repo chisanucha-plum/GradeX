@@ -1,0 +1,570 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultAiConfig, createSeedGradingBank } from '../../core/storageSchema';
+import type {
+  AiConfig,
+  AiEvaluationResult,
+  CaptureTabResult,
+  ClassroomStatus,
+  CommentItem,
+  GradingBankData,
+} from '../../core/types';
+import type { ApplyOutcome } from '../chromeBridge';
+import { GradeTab, type GradeTabProps, type QuickAddCommentInput } from '../components/GradeTab';
+
+function makeReadyClassroomStatus(overrides: Partial<ClassroomStatus> = {}): ClassroomStatus {
+  return {
+    onClassroom: true,
+    canFillGrade: true,
+    canFillComment: true,
+    detectedMaxScore: null,
+    studentKey: 'stu-1',
+    ...overrides,
+  };
+}
+
+function makeConfiguredAi(overrides: Partial<AiConfig> = {}): AiConfig {
+  return {
+    ...createDefaultAiConfig(),
+    geminiApiKey: 'AIzaTestKey123',
+    ...overrides,
+  };
+}
+
+function makeProps(overrides: Partial<GradeTabProps> = {}): GradeTabProps {
+  return {
+    bank: createSeedGradingBank(),
+    aiConfig: makeConfiguredAi(),
+    classroomStatus: makeReadyClassroomStatus(),
+    resetSignal: 0,
+    onSelectSubject: vi.fn(),
+    onSelectAssignment: vi.fn(),
+    onToggleAiExpanded: vi.fn(),
+    onQuickAddComment: vi.fn(
+      (input: QuickAddCommentInput): CommentItem => ({
+        id: 'cmt-quick-1',
+        text: input.text,
+        scope: input.scope,
+        subjectId: input.subjectId,
+        assignmentId: input.assignmentId,
+        scoreMode: input.scoreMode,
+        scoreValue: input.scoreValue,
+        order: 99,
+      }),
+    ),
+    onApplyToClassroom: vi.fn(
+      async (): Promise<ApplyOutcome> => ({
+        result: {
+          gradeFilled: true,
+          commentFilled: true,
+          gradeSkipped: false,
+          commentSkipped: false,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice:
+          'กรอกคะแนนและ Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
+        tone: 'success',
+      }),
+    ),
+    onCopyText: vi.fn().mockResolvedValue(true),
+    onCaptureTab: vi.fn(
+      async (): Promise<CaptureTabResult> => ({
+        ok: true,
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        mimeType: 'image/png',
+      }),
+    ),
+    onEvaluateAi: vi.fn(
+      async (): Promise<AiEvaluationResult> => ({
+        selectedCommentIds: ['cmt-subj-thai-var', 'cmt-assign-no-for'],
+        summary: 'พบการใช้ชื่อตัวแปรเป็นภาษาไทยและยังไม่ใช้ลูป for',
+        suggestedExtraNote: 'ควรทบทวนการใช้ for loop เพิ่มเติม',
+      }),
+    ),
+    onOpenAiSettings: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('GradeTab', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders 3-tier comment groups for selected subject & assignment and hides assignment tier when unselected', async () => {
+    const user = userEvent.setup();
+    const props = makeProps();
+    const { rerender } = render(<GradeTab {...props} />);
+
+    expect(screen.getByText('พร้อมกรอก (Classroom)')).toBeInTheDocument();
+
+    const assignGroup = screen.getByTestId('comment-group-assignment');
+    const subjectGroup = screen.getByTestId('comment-group-subject');
+    const globalGroup = screen.getByTestId('comment-group-global');
+
+    expect(within(assignGroup).getByText('ใบงานนี้')).toBeInTheDocument();
+    expect(within(assignGroup).getByText('อธิบาย f')).toBeInTheDocument();
+    expect(within(assignGroup).getByText('ยังไม่ใช้ for')).toBeInTheDocument();
+    expect(within(assignGroup).getByText('อะไรคือ .replace')).toBeInTheDocument();
+
+    expect(within(subjectGroup).getByText('รายวิชานี้')).toBeInTheDocument();
+    expect(within(subjectGroup).getByText('เรียน python ไม่ใช้ภาษา c')).toBeInTheDocument();
+    expect(within(subjectGroup).getByText('ตัวแปรไม่ใช่ภาษาไทย')).toBeInTheDocument();
+
+    expect(within(globalGroup).getByText('ส่วนกลาง')).toBeInTheDocument();
+    expect(within(globalGroup).getByText('ส่งงานไม่ครบ')).toBeInTheDocument();
+
+    const assignmentSelect = screen.getByLabelText('ใบงาน');
+    await user.selectOptions(assignmentSelect, '');
+    expect(props.onSelectAssignment).toHaveBeenCalledWith(undefined);
+
+    const bankWithoutAssignment: GradingBankData = {
+      ...props.bank,
+      preferences: {
+        ...props.bank.preferences,
+        lastSelectedAssignmentId: undefined,
+      },
+    };
+    rerender(<GradeTab {...props} bank={bankWithoutAssignment} />);
+
+    expect(screen.queryByTestId('comment-group-assignment')).not.toBeInTheDocument();
+    expect(screen.getByTestId('comment-group-subject')).toBeInTheDocument();
+    expect(screen.getByTestId('comment-group-global')).toBeInTheDocument();
+  });
+
+  it('updates live hybrid score and bullet preview when toggling multiple comments and extra note', async () => {
+    const user = userEvent.setup();
+    render(<GradeTab {...makeProps()} />);
+
+    const scoreInput = screen.getByLabelText('คะแนน') as HTMLInputElement;
+    const previewTextarea = screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement;
+
+    expect(scoreInput.value).toBe('10');
+    expect(previewTextarea.value).toBe('');
+
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    expect(scoreInput.value).toBe('8');
+    expect(previewTextarea.value).toBe('ยังไม่ใช้ for');
+
+    await user.click(screen.getByRole('checkbox', { name: /ตัวแปรไม่ใช่ภาษาไทย/ }));
+    expect(scoreInput.value).toBe('7');
+    expect(previewTextarea.value).toBe('- ยังไม่ใช้ for\n- ตัวแปรไม่ใช่ภาษาไทย');
+
+    // Set (=0) comment overrides calculated score, unchecking restores 7
+    await user.click(screen.getByRole('checkbox', { name: /เรียน python ไม่ใช้ภาษา c/ }));
+    expect(scoreInput.value).toBe('0');
+    await user.click(screen.getByRole('checkbox', { name: /เรียน python ไม่ใช้ภาษา c/ }));
+    expect(scoreInput.value).toBe('7');
+
+    // Extra note appends on new line
+    const extraNoteInput = screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)');
+    await user.type(extraNoteInput, 'ส่งแก้ภายในวันศุกร์');
+    expect(previewTextarea.value).toBe(
+      '- ยังไม่ใช้ for\n- ตัวแปรไม่ใช่ภาษาไทย\nส่งแก้ภายในวันศุกร์',
+    );
+  });
+
+  it('supports manual score override and restores calculated score with คำนวณใหม่', async () => {
+    const user = userEvent.setup();
+    render(<GradeTab {...makeProps()} />);
+
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    const scoreInput = screen.getByLabelText('คะแนน') as HTMLInputElement;
+    expect(scoreInput.value).toBe('8');
+    expect(screen.queryByRole('button', { name: 'คำนวณใหม่' })).not.toBeInTheDocument();
+
+    await user.clear(scoreInput);
+    await user.type(scoreInput, '6');
+
+    expect(scoreInput.value).toBe('6');
+    const recalcBtn = screen.getByRole('button', { name: 'คำนวณใหม่' });
+    expect(recalcBtn).toBeInTheDocument();
+
+    await user.click(recalcBtn);
+    expect(scoreInput.value).toBe('8');
+    expect(screen.queryByRole('button', { name: 'คำนวณใหม่' })).not.toBeInTheDocument();
+  });
+
+  it('syncs detectedMaxScore when autoDetectMaxScore is true unless teacher manually edited max score', async () => {
+    const user = userEvent.setup();
+    const baseProps = makeProps({
+      classroomStatus: makeReadyClassroomStatus({ detectedMaxScore: 20 }),
+    });
+    const { rerender } = render(<GradeTab {...baseProps} />);
+
+    const maxScoreInput = screen.getByLabelText('คะแนนเต็ม') as HTMLInputElement;
+    const scoreInput = screen.getByLabelText('คะแนน') as HTMLInputElement;
+
+    expect(maxScoreInput.value).toBe('20');
+    expect(scoreInput.value).toBe('20');
+
+    await user.clear(maxScoreInput);
+    await user.type(maxScoreInput, '15');
+    expect(maxScoreInput.value).toBe('15');
+    expect(scoreInput.value).toBe('15');
+
+    // Subsequent classroom status max-score update should not override manual edit
+    rerender(
+      <GradeTab
+        {...baseProps}
+        classroomStatus={makeReadyClassroomStatus({ detectedMaxScore: 25 })}
+      />,
+    );
+    expect(maxScoreInput.value).toBe('15');
+
+    // Switching student (resetSignal increment) resets manual max-score flag
+    rerender(
+      <GradeTab
+        {...baseProps}
+        resetSignal={1}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-2', detectedMaxScore: 25 })}
+      />,
+    );
+    expect(maxScoreInput.value).toBe('25');
+  });
+
+  it('preserves direct edits to preview textarea across chip toggles until clicking ซิงก์จากรายการที่เลือก', async () => {
+    const user = userEvent.setup();
+    render(<GradeTab {...makeProps()} />);
+
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    const previewTextarea = screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement;
+    expect(previewTextarea.value).toBe('ยังไม่ใช้ for');
+
+    await user.clear(previewTextarea);
+    await user.type(previewTextarea, 'ข้อความที่ครูปรับเอง');
+    expect(previewTextarea.value).toBe('ข้อความที่ครูปรับเอง');
+
+    const syncBtn = screen.getByRole('button', { name: 'ซิงก์จากรายการที่เลือก' });
+    expect(syncBtn).toBeInTheDocument();
+
+    // Toggling another comment must NOT overwrite custom preview text
+    await user.click(screen.getByRole('checkbox', { name: /ส่งงานไม่ครบ/ }));
+    expect(previewTextarea.value).toBe('ข้อความที่ครูปรับเอง');
+
+    await user.click(syncBtn);
+    expect(previewTextarea.value).toBe('- ยังไม่ใช้ for\n- ส่งงานไม่ครบ');
+    expect(screen.queryByRole('button', { name: 'ซิงก์จากรายการที่เลือก' })).not.toBeInTheDocument();
+  });
+
+  it('creates a new comment via inline + เพิ่มด่วน and immediately selects it', async () => {
+    const user = userEvent.setup();
+    const createdComment: CommentItem = {
+      id: 'cmt-quick-new',
+      text: 'ลืมปิดวงเล็บ',
+      scope: 'assignment',
+      subjectId: 'subj-python-basics',
+      assignmentId: 'assign-python-string-loop',
+      scoreMode: 'deduct',
+      scoreValue: 1.5,
+      order: 10,
+    };
+    const onQuickAddComment = vi.fn().mockResolvedValue(createdComment);
+
+    render(<GradeTab {...makeProps({ onQuickAddComment })} />);
+
+    await user.click(screen.getByRole('button', { name: '+ เพิ่มด่วน' }));
+
+    await user.type(screen.getByLabelText('ข้อความคอมเมนต์ใหม่'), 'ลืมปิดวงเล็บ');
+    await user.selectOptions(screen.getByLabelText('ขอบเขตคอมเมนต์'), 'assignment');
+    await user.selectOptions(screen.getByLabelText('ผลต่อคะแนน'), 'deduct');
+    const scoreValInput = screen.getByLabelText('จำนวนคะแนน') as HTMLInputElement;
+    await user.clear(scoreValInput);
+    await user.type(scoreValInput, '1.5');
+
+    await user.click(screen.getByRole('button', { name: 'บันทึกและเลือก' }));
+
+    await waitFor(() => {
+      expect(onQuickAddComment).toHaveBeenCalledWith({
+        text: 'ลืมปิดวงเล็บ',
+        scope: 'assignment',
+        subjectId: 'subj-python-basics',
+        assignmentId: 'assign-python-string-loop',
+        scoreMode: 'deduct',
+        scoreValue: 1.5,
+      });
+    });
+
+    const addedCheckbox = await screen.findByRole('checkbox', { name: /ลืมปิดวงเล็บ/ });
+    expect(addedCheckbox).toBeChecked();
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8.5');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+      'ลืมปิดวงเล็บ',
+    );
+  });
+
+  it('disables evaluation when AI config is incomplete and offers ไปตั้งค่า AI link', async () => {
+    const user = userEvent.setup();
+    const onOpenAiSettings = vi.fn();
+    render(
+      <GradeTab
+        {...makeProps({
+          aiConfig: createDefaultAiConfig(),
+          onOpenAiSettings,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+
+    expect(screen.getByRole('button', { name: 'ให้ AI ประเมิน' })).toBeDisabled();
+    const settingsBtn = screen.getByRole('button', { name: 'ไปตั้งค่า AI' });
+    await user.click(settingsBtn);
+    expect(onOpenAiSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('expands AI Assist Bar, attaches .py file, runs evaluation, applies AI badges & 1-click extra note', async () => {
+    const user = userEvent.setup();
+    const props = makeProps();
+    render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    expect(props.onToggleAiExpanded).toHaveBeenCalledWith(true);
+
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    const pyFile = new File(['x = input("name")\nprint(x)'], 'student_work.py', {
+      type: 'text/x-python',
+    });
+    await user.upload(fileInput, pyFile);
+
+    const chip = await screen.findByTestId('attachment-chip-0');
+    expect(within(chip).getByText('student_work.py')).toBeInTheDocument();
+    expect(within(chip).getByText(/KB|MB/)).toBeInTheDocument();
+    expect(within(chip).getByRole('button', { name: /ลบไฟล์ student_work\.py/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+
+    await waitFor(() => {
+      expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
+    });
+
+    const evalCallArgs = (props.onEvaluateAi as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(evalCallArgs.attachments).toHaveLength(1);
+    expect(evalCallArgs.attachments[0].name).toBe('student_work.py');
+
+    // Suggested comments are checked and marked with AI pill badge
+    const thaiVarCheckbox = screen.getByRole('checkbox', { name: /ตัวแปรไม่ใช่ภาษาไทย/ });
+    const noForCheckbox = screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ });
+    expect(thaiVarCheckbox).toBeChecked();
+    expect(noForCheckbox).toBeChecked();
+
+    expect(
+      within(thaiVarCheckbox.closest('.comment-row') as HTMLElement).getByText('AI'),
+    ).toBeInTheDocument();
+    expect(
+      within(noForCheckbox.closest('.comment-row') as HTMLElement).getByText('AI'),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByText('พบการใช้ชื่อตัวแปรเป็นภาษาไทยและยังไม่ใช้ลูป for'),
+    ).toBeInTheDocument();
+
+    const useNoteBtn = screen.getByRole('button', { name: '+ ใส่ในหมายเหตุ' });
+    await user.click(useNoteBtn);
+
+    expect(
+      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+    ).toBe('ควรทบทวนการใช้ for loop เพิ่มเติม');
+    expect(
+      (screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value,
+    ).toContain('ควรทบทวนการใช้ for loop เพิ่มเติม');
+  });
+
+  it('supports Ctrl+V image paste and tab screenshot capture inside AI Assist Bar', async () => {
+    const user = userEvent.setup();
+    const props = makeProps();
+    render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
+
+    await waitFor(() => {
+      expect(props.onCaptureTab).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText(/screenshot\.png/)).toBeInTheDocument();
+
+    const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'clipboard.png', {
+      type: 'image/png',
+    });
+    const aiSection = screen.getByTestId('ai-assist-section');
+    fireEvent.paste(aiSection, {
+      clipboardData: {
+        items: [
+          {
+            kind: 'file',
+            type: 'image/png',
+            getAsFile: () => pasteFile,
+          },
+        ],
+        files: [pasteFile],
+      },
+    });
+
+    expect(await screen.findByText('clipboard.png')).toBeInTheDocument();
+  });
+
+  it('ignores stale AI evaluation response when resetSignal increments before resolution (Review Focus #5)', async () => {
+    const user = userEvent.setup();
+    let resolveLateAi!: (value: AiEvaluationResult) => void;
+    const pendingAiPromise = new Promise<AiEvaluationResult>((resolve) => {
+      resolveLateAi = resolve;
+    });
+
+    const props = makeProps({
+      onEvaluateAi: vi.fn().mockReturnValue(pendingAiPromise),
+    });
+
+    const { rerender } = render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    await user.upload(
+      fileInput,
+      new File(['print(1)'], 'student_a.py', { type: 'text/x-python' }),
+    );
+    await screen.findByText('student_a.py');
+
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
+
+    // Teacher switches to Student B before Student A's AI response returns
+    rerender(
+      <GradeTab
+        {...props}
+        resetSignal={1}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-2' })}
+      />,
+    );
+
+    // Late AI response for Student A resolves now
+    await act(async () => {
+      resolveLateAi({
+        selectedCommentIds: ['cmt-subj-thai-var', 'cmt-assign-no-for'],
+        summary: 'ผลประเมินของนักเรียน A ที่มาช้า',
+        suggestedExtraNote: 'หมายเหตุนักเรียน A',
+      });
+      await Promise.resolve();
+    });
+
+    // Zero comments checked, no AI badges, and no stale summary on Student B
+    const checkedBoxes = screen
+      .getAllByRole('checkbox')
+      .filter((el) => (el as HTMLInputElement).checked);
+    expect(checkedBoxes).toHaveLength(0);
+    expect(screen.queryByText('ผลประเมินของนักเรียน A ที่มาช้า')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI')).not.toBeInTheDocument();
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
+  });
+
+  it('calls onApplyToClassroom with score, commentText, commentFillMode and renders returned notice', async () => {
+    const user = userEvent.setup();
+    const props = makeProps();
+    render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
+
+    await waitFor(() => {
+      expect(props.onApplyToClassroom).toHaveBeenCalledWith({
+        score: 8,
+        commentText: 'ยังไม่ใช้ for',
+        commentFillMode: 'append',
+      });
+    });
+
+    const noticeBanner = await screen.findByTestId('action-notice');
+    expect(noticeBanner).toHaveTextContent(
+      'กรอกคะแนนและ Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
+    );
+  });
+
+  it('ignores stale AI rejection after resetSignal and after manual ล้างค่า', async () => {
+    const user = userEvent.setup();
+    let rejectLateAi!: (reason?: unknown) => void;
+    const pendingAiPromise = new Promise<AiEvaluationResult>((_, reject) => {
+      rejectLateAi = reject;
+    });
+
+    const props = makeProps({
+      onEvaluateAi: vi.fn().mockReturnValue(pendingAiPromise),
+    });
+
+    render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    await user.upload(
+      fileInput,
+      new File(['print(1)'], 'student_err.py', { type: 'text/x-python' }),
+    );
+    await screen.findByText('student_err.py');
+
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
+
+    // Teacher clicks ล้างค่า while AI is still running
+    await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
+
+    await act(async () => {
+      rejectLateAi(new Error('Gemini API error 500'));
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText('Gemini API error 500')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('attachment-chip-0')).not.toBeInTheDocument();
+  });
+
+  it('filters comments with search input, supports quick-score buttons, Copy, ล้างค่า, and drag-and-drop / remove attachment', async () => {
+    const user = userEvent.setup();
+    const props = makeProps({
+      aiConfig: makeConfiguredAi({
+        provider: 'local',
+        localBaseUrl: 'http://localhost:11434',
+        localModel: '',
+      }),
+    });
+    render(<GradeTab {...props} />);
+
+    // Local AI with empty model shows unconfigured warning + disables evaluate
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    expect(screen.getByRole('button', { name: 'ให้ AI ประเมิน' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ไปตั้งค่า AI' })).toBeInTheDocument();
+
+    // Drag-and-drop file onto dropzone and remove it
+    const dropzone = screen.getByLabelText(/พื้นที่วางไฟล์หรือรูปภาพ/);
+    const droppedFile = new File(['print("hello")'], 'dropped.py', { type: 'text/x-python' });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [droppedFile] } });
+    expect(await screen.findByText('dropped.py')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /ลบไฟล์ dropped\.py/ }));
+    expect(screen.queryByText('dropped.py')).not.toBeInTheDocument();
+
+    // Search filters comments
+    const searchInput = screen.getByLabelText('ค้นหาคอมเมนต์');
+    await user.type(searchInput, 'for');
+    expect(screen.getByText('ยังไม่ใช้ for')).toBeInTheDocument();
+    expect(screen.queryByText('ส่งงานไม่ครบ')).not.toBeInTheDocument();
+    await user.clear(searchInput);
+
+    // Quick score button + Copy + ล้างค่า
+    await user.click(screen.getByRole('checkbox', { name: /ส่งงานไม่ครบ/ }));
+    await user.click(screen.getByRole('button', { name: '5' }));
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('5');
+    expect(screen.getByRole('button', { name: 'คำนวณใหม่' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(props.onCopyText).toHaveBeenCalledWith('ส่งงานไม่ครบ');
+    expect(await screen.findByTestId('action-notice')).toHaveTextContent(
+      'คัดลอกข้อความลงคลิปบอร์ดแล้ว',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
+    expect(screen.getByRole('checkbox', { name: /ส่งงานไม่ครบ/ })).not.toBeChecked();
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+      '',
+    );
+  });
+});

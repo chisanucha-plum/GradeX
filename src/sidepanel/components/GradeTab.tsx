@@ -1,0 +1,1122 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { dataUrlToImageAttachment, readFileToAttachment } from '../../ai/fileReader';
+import { formatCommentText } from '../../core/formatter';
+import { calculateHybridScore, parseScoreInput } from '../../core/scoring';
+import type {
+  AiConfig,
+  AiEvaluationResult,
+  Assignment,
+  CaptureTabResult,
+  ClassroomStatus,
+  CommentItem,
+  CommentScope,
+  EvaluationAttachment,
+  GradingBankData,
+  ScoreMode,
+  Subject,
+} from '../../core/types';
+import type { ApplyOutcome } from '../chromeBridge';
+import { AiAssistBar, isAiConfigured } from './AiAssistBar';
+
+/** Input passed to `onQuickAddComment` when creating a comment inline from GradeTab. */
+export interface QuickAddCommentInput {
+  text: string;
+  scope: CommentScope;
+  subjectId?: string;
+  assignmentId?: string;
+  scoreMode: ScoreMode;
+  scoreValue: number;
+}
+
+/** Props contract for `GradeTab` consumed by `App.tsx` and component tests. */
+export interface GradeTabProps {
+  bank: GradingBankData;
+  aiConfig: AiConfig;
+  classroomStatus: ClassroomStatus;
+  resetSignal: number;
+  onSelectSubject: (subjectId: string) => void;
+  onSelectAssignment: (assignmentId: string | undefined) => void;
+  onToggleAiExpanded?: (expanded: boolean) => void;
+  onQuickAddComment: (input: QuickAddCommentInput) => CommentItem | Promise<CommentItem>;
+  onApplyToClassroom: (payload: {
+    score: number | null;
+    commentText: string;
+    commentFillMode: GradingBankData['preferences']['commentFillMode'];
+  }) => Promise<ApplyOutcome>;
+  onCopyText: (text: string) => Promise<boolean> | boolean;
+  onCaptureTab: () => Promise<CaptureTabResult>;
+  onEvaluateAi: (args: {
+    subject?: Subject;
+    assignment?: Assignment;
+    activeComments: CommentItem[];
+    attachments: EvaluationAttachment[];
+  }) => Promise<AiEvaluationResult>;
+  onOpenAiSettings: () => void;
+}
+
+interface ActionNotice {
+  notice: string;
+  tone: ApplyOutcome['tone'];
+}
+
+function getStatusPillInfo(status: ClassroomStatus): { label: string; tone: 'ready' | 'fallback' } {
+  if (status.needsRefresh) {
+    return { label: 'กรุณารีเฟรชหน้า Classroom', tone: 'fallback' };
+  }
+  if (status.onClassroom && (status.canFillGrade || status.canFillComment)) {
+    return { label: 'พร้อมกรอก (Classroom)', tone: 'ready' };
+  }
+  if (status.onClassroom) {
+    return { label: 'ไม่พบช่องกรอก (ใช้โหมด Copy)', tone: 'fallback' };
+  }
+  return { label: 'ไม่ได้อยู่หน้า Classroom (ใช้โหมด Copy)', tone: 'fallback' };
+}
+
+function formatScorePill(comment: CommentItem): { label: string; className: string; title: string } {
+  switch (comment.scoreMode) {
+    case 'deduct':
+      return {
+        label: `-${comment.scoreValue}`,
+        className: 'score-pill score-pill--deduct',
+        title: `หัก ${comment.scoreValue} คะแนน`,
+      };
+    case 'add':
+      return {
+        label: `+${comment.scoreValue}`,
+        className: 'score-pill score-pill--add',
+        title: `เพิ่ม ${comment.scoreValue} คะแนน`,
+      };
+    case 'set':
+      return {
+        label: `=${comment.scoreValue}`,
+        className: 'score-pill score-pill--set',
+        title: `กำหนดคะแนนเป็น ${comment.scoreValue}`,
+      };
+    case 'none':
+      return {
+        label: '•',
+        className: 'score-pill score-pill--none',
+        title: 'ไม่มีผลต่อคะแนน',
+      };
+  }
+}
+
+interface CommentGroupSectionProps {
+  testId: string;
+  title: string;
+  comments: CommentItem[];
+  expanded: boolean;
+  onToggleExpand: () => void;
+  selectedIdSet: Set<string>;
+  aiSuggestedIds: Set<string>;
+  onToggleComment: (commentId: string) => void;
+  emptyText: string;
+}
+
+function CommentGroupSection({
+  testId,
+  title,
+  comments,
+  expanded,
+  onToggleExpand,
+  selectedIdSet,
+  aiSuggestedIds,
+  onToggleComment,
+  emptyText,
+}: CommentGroupSectionProps) {
+  return (
+    <section className="comment-group" data-testid={testId}>
+      <button
+        type="button"
+        className="comment-group-toggle"
+        aria-expanded={expanded}
+        onClick={onToggleExpand}
+      >
+        <span>{title}</span>
+        <span>
+          {comments.length} {expanded ? '▲' : '▼'}
+        </span>
+      </button>
+
+      {expanded ? (
+        comments.length === 0 ? (
+          <p className="empty-hint">{emptyText}</p>
+        ) : (
+          <div className="comment-group-list">
+            {comments.map((comment) => {
+              const isSelected = selectedIdSet.has(comment.id);
+              const isAiSuggested = aiSuggestedIds.has(comment.id);
+              const pill = formatScorePill(comment);
+
+              return (
+                <label
+                  key={comment.id}
+                  className={`comment-row${isSelected ? ' comment-row--selected' : ''}`}
+                >
+                  <span className="comment-row-main">
+                    <input
+                      type="checkbox"
+                      className="comment-checkbox"
+                      checked={isSelected}
+                      onChange={() => onToggleComment(comment.id)}
+                    />
+                    <span className="comment-text">{comment.text}</span>
+                  </span>
+                  <span className="comment-row-badges">
+                    {isAiSuggested ? <span className="ai-badge">AI</span> : null}
+                    <span className={pill.className} title={pill.title}>
+                      {pill.label}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Primary grading workspace inside the Side Panel: subject/assignment context,
+ * collapsible AI Assist Bar, 3-tier comment selection, inline quick-add,
+ * deterministic hybrid scoring, live editable preview, and safe Classroom fill actions.
+ */
+export function GradeTab({
+  bank,
+  aiConfig,
+  classroomStatus,
+  resetSignal,
+  onSelectSubject,
+  onSelectAssignment,
+  onToggleAiExpanded,
+  onQuickAddComment,
+  onApplyToClassroom,
+  onCopyText,
+  onCaptureTab,
+  onEvaluateAi,
+  onOpenAiSettings,
+}: GradeTabProps) {
+  const sortedSubjects = useMemo(
+    () => [...bank.subjects].sort((a, b) => a.order - b.order),
+    [bank.subjects],
+  );
+
+  const activeSubject = useMemo(
+    () =>
+      sortedSubjects.find((s) => s.id === bank.preferences.lastSelectedSubjectId) ??
+      sortedSubjects[0],
+    [sortedSubjects, bank.preferences.lastSelectedSubjectId],
+  );
+
+  const subjectAssignments = useMemo(
+    () =>
+      activeSubject
+        ? [...bank.assignments]
+            .filter((a) => a.subjectId === activeSubject.id)
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [bank.assignments, activeSubject],
+  );
+
+  const activeAssignment = useMemo(
+    () =>
+      subjectAssignments.find((a) => a.id === bank.preferences.lastSelectedAssignmentId),
+    [subjectAssignments, bank.preferences.lastSelectedAssignmentId],
+  );
+
+  const [pendingCreatedComments, setPendingCreatedComments] = useState<CommentItem[]>([]);
+  const mergedComments = useMemo(() => {
+    const bankIdSet = new Set(bank.comments.map((c) => c.id));
+    const extras = pendingCreatedComments.filter((c) => !bankIdSet.has(c.id));
+    return [...bank.comments, ...extras];
+  }, [bank.comments, pendingCreatedComments]);
+
+  const assignmentComments = useMemo(
+    () =>
+      activeAssignment && activeSubject
+        ? mergedComments
+            .filter(
+              (c) =>
+                c.scope === 'assignment' &&
+                c.subjectId === activeSubject.id &&
+                c.assignmentId === activeAssignment.id,
+            )
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [mergedComments, activeSubject, activeAssignment],
+  );
+
+  const subjectComments = useMemo(
+    () =>
+      activeSubject
+        ? mergedComments
+            .filter((c) => c.scope === 'subject' && c.subjectId === activeSubject.id)
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [mergedComments, activeSubject],
+  );
+
+  const globalComments = useMemo(
+    () =>
+      mergedComments
+        .filter((c) => c.scope === 'global')
+        .sort((a, b) => a.order - b.order),
+    [mergedComments],
+  );
+
+  const activeComments = useMemo(
+    () => [...assignmentComments, ...subjectComments, ...globalComments],
+    [assignmentComments, subjectComments, globalComments],
+  );
+
+  const activeCommentsById = useMemo(
+    () => new Map(activeComments.map((c) => [c.id, c])),
+    [activeComments],
+  );
+
+  const [aiExpanded, setAiExpanded] = useState<boolean>(
+    Boolean(bank.preferences.aiPanelExpanded),
+  );
+  useEffect(() => {
+    if (bank.preferences.aiPanelExpanded !== undefined) {
+      setAiExpanded(bank.preferences.aiPanelExpanded);
+    }
+  }, [bank.preferences.aiPanelExpanded]);
+
+  const [selectedCommentIds, setSelectedCommentIds] = useState<string[]>([]);
+  const [aiSuggestedIds, setAiSuggestedIds] = useState<Set<string>>(() => new Set());
+  const [manualScoreOverride, setManualScoreOverride] = useState<number | null>(null);
+  const [scoreDraft, setScoreDraft] = useState<string | null>(null);
+
+  const [hasManualMaxScore, setHasManualMaxScore] = useState(false);
+  const [manualMaxScoreValue, setManualMaxScoreValue] = useState<number | null>(null);
+  const [maxScoreDraft, setMaxScoreDraft] = useState<string | null>(null);
+
+  const [extraNote, setExtraNote] = useState('');
+  const [isPreviewCustom, setIsPreviewCustom] = useState(false);
+  const [customPreviewText, setCustomPreviewText] = useState('');
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [groupExpanded, setGroupExpanded] = useState<Record<CommentScope, boolean>>({
+    assignment: true,
+    subject: true,
+    global: true,
+  });
+
+  // Inline quick-add state
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [quickAddText, setQuickAddText] = useState('');
+  const [quickAddScope, setQuickAddScope] = useState<CommentScope>('assignment');
+  const [quickAddScoreMode, setQuickAddScoreMode] = useState<ScoreMode>('deduct');
+  const [quickAddScoreValue, setQuickAddScoreValue] = useState('1');
+  const [quickAddError, setQuickAddError] = useState<string | null>(null);
+  const [isSavingQuickAdd, setIsSavingQuickAdd] = useState(false);
+
+  // AI evaluation & attachment state
+  const [attachments, setAttachments] = useState<EvaluationAttachment[]>([]);
+  const attachmentsRef = useRef<EvaluationAttachment[]>(attachments);
+  attachmentsRef.current = attachments;
+
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [aiResult, setAiResult] = useState<AiEvaluationResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  const [isApplying, setIsApplying] = useState(false);
+  const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+
+  const requestEpochRef = useRef(0);
+  const prevResetSignalRef = useRef(resetSignal);
+  const contextKey = `${activeSubject?.id ?? ''}::${activeAssignment?.id ?? ''}`;
+  const prevContextKeyRef = useRef(contextKey);
+
+  const resetStudentState = () => {
+    requestEpochRef.current += 1;
+    setSelectedCommentIds([]);
+    setAiSuggestedIds(new Set());
+    setManualScoreOverride(null);
+    setScoreDraft(null);
+    setHasManualMaxScore(false);
+    setManualMaxScoreValue(null);
+    setMaxScoreDraft(null);
+    setExtraNote('');
+    setIsPreviewCustom(false);
+    setCustomPreviewText('');
+    setAttachments([]);
+    setIsCapturing(false);
+    setIsEvaluating(false);
+    setAiResult(null);
+    setAiError(null);
+    setAttachmentError(null);
+    setActionNotice(null);
+  };
+
+  useEffect(() => {
+    if (resetSignal !== prevResetSignalRef.current) {
+      prevResetSignalRef.current = resetSignal;
+      resetStudentState();
+    }
+  }, [resetSignal]);
+
+  useEffect(() => {
+    if (contextKey !== prevContextKeyRef.current) {
+      prevContextKeyRef.current = contextKey;
+      requestEpochRef.current += 1;
+      setIsEvaluating(false);
+      setIsCapturing(false);
+      setAiResult(null);
+      setAiError(null);
+      setActionNotice(null);
+      setHasManualMaxScore(false);
+      setManualMaxScoreValue(null);
+      setMaxScoreDraft(null);
+      setSelectedCommentIds((prev) => prev.filter((id) => activeCommentsById.has(id)));
+      setAiSuggestedIds((prev) => {
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (activeCommentsById.has(id)) {
+            next.add(id);
+          }
+        }
+        return next;
+      });
+    }
+  }, [contextKey, activeCommentsById]);
+
+  const defaultMaxScore =
+    activeAssignment?.maxScore ?? activeSubject?.defaultMaxScore ?? 10;
+  const scoringBase =
+    activeAssignment?.scoringBase ?? activeSubject?.defaultScoringBase ?? 'max';
+
+  const effectiveMaxScore = useMemo(() => {
+    if (hasManualMaxScore && manualMaxScoreValue !== null) {
+      return manualMaxScoreValue;
+    }
+    if (
+      bank.preferences.autoDetectMaxScore &&
+      classroomStatus.detectedMaxScore !== null &&
+      classroomStatus.detectedMaxScore > 0
+    ) {
+      return classroomStatus.detectedMaxScore;
+    }
+    return defaultMaxScore;
+  }, [
+    hasManualMaxScore,
+    manualMaxScoreValue,
+    bank.preferences.autoDetectMaxScore,
+    classroomStatus.detectedMaxScore,
+    defaultMaxScore,
+  ]);
+
+  const selectedComments = useMemo(
+    () =>
+      selectedCommentIds
+        .map((id) => activeCommentsById.get(id))
+        .filter((comment): comment is CommentItem => Boolean(comment)),
+    [selectedCommentIds, activeCommentsById],
+  );
+
+  const scoreResult = useMemo(
+    () =>
+      calculateHybridScore({
+        maxScore: effectiveMaxScore,
+        scoringBase,
+        selectedComments,
+        manualScoreOverride,
+      }),
+    [effectiveMaxScore, scoringBase, selectedComments, manualScoreOverride],
+  );
+
+  const formattedPreviewText = useMemo(
+    () => formatCommentText(selectedComments, bank.preferences.separator, extraNote),
+    [selectedComments, bank.preferences.separator, extraNote],
+  );
+
+  const previewText = isPreviewCustom ? customPreviewText : formattedPreviewText;
+  const displayedScore = scoreDraft ?? String(scoreResult.score);
+  const displayedMaxScore = maxScoreDraft ?? String(effectiveMaxScore);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filterBySearch = (items: CommentItem[]): CommentItem[] => {
+    if (!normalizedQuery) return items;
+    return items.filter((item) => item.text.toLowerCase().includes(normalizedQuery));
+  };
+
+  const filteredAssignmentComments = useMemo(
+    () => filterBySearch(assignmentComments),
+    [assignmentComments, normalizedQuery],
+  );
+  const filteredSubjectComments = useMemo(
+    () => filterBySearch(subjectComments),
+    [subjectComments, normalizedQuery],
+  );
+  const filteredGlobalComments = useMemo(
+    () => filterBySearch(globalComments),
+    [globalComments, normalizedQuery],
+  );
+
+  const selectedIdSet = useMemo(() => new Set(selectedCommentIds), [selectedCommentIds]);
+  const statusPill = getStatusPillInfo(classroomStatus);
+
+  const effectiveQuickAddScope: CommentScope =
+    quickAddScope === 'assignment' && !activeAssignment
+      ? activeSubject
+        ? 'subject'
+        : 'global'
+      : quickAddScope === 'subject' && !activeSubject
+        ? 'global'
+        : quickAddScope;
+
+  const handleToggleComment = (commentId: string) => {
+    setSelectedCommentIds((prev) =>
+      prev.includes(commentId) ? prev.filter((id) => id !== commentId) : [...prev, commentId],
+    );
+  };
+
+  const handleScoreChange = (raw: string) => {
+    setScoreDraft(raw);
+    if (raw.trim() === '') {
+      setManualScoreOverride(null);
+      return;
+    }
+    const parsed = parseScoreInput(raw);
+    if (parsed !== null) {
+      setManualScoreOverride(parsed);
+    }
+  };
+
+  const handleQuickScore = (value: number) => {
+    setManualScoreOverride(value);
+    setScoreDraft(null);
+  };
+
+  const handleResetManualScore = () => {
+    setManualScoreOverride(null);
+    setScoreDraft(null);
+  };
+
+  const handleMaxScoreChange = (raw: string) => {
+    setHasManualMaxScore(true);
+    setMaxScoreDraft(raw);
+    const parsed = parseScoreInput(raw);
+    if (parsed !== null) {
+      setManualMaxScoreValue(parsed);
+    }
+  };
+
+  const handleOpenQuickAdd = () => {
+    if (!showQuickAdd) {
+      setQuickAddScope(
+        activeAssignment ? 'assignment' : activeSubject ? 'subject' : 'global',
+      );
+      setQuickAddError(null);
+    }
+    setShowQuickAdd((prev) => !prev);
+  };
+
+  const handleSubmitQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickAddText.trim();
+    if (!trimmed) {
+      setQuickAddError('กรุณากรอกข้อความคอมเมนต์');
+      return;
+    }
+
+    const parsedScore =
+      quickAddScoreMode === 'none' ? 0 : (parseScoreInput(quickAddScoreValue) ?? 0);
+
+    setIsSavingQuickAdd(true);
+    setQuickAddError(null);
+    try {
+      const created = await onQuickAddComment({
+        text: trimmed,
+        scope: effectiveQuickAddScope,
+        subjectId: effectiveQuickAddScope !== 'global' ? activeSubject?.id : undefined,
+        assignmentId:
+          effectiveQuickAddScope === 'assignment' ? activeAssignment?.id : undefined,
+        scoreMode: quickAddScoreMode,
+        scoreValue: parsedScore,
+      });
+
+      setPendingCreatedComments((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created],
+      );
+      setSelectedCommentIds((prev) =>
+        prev.includes(created.id) ? prev : [...prev, created.id],
+      );
+      setQuickAddText('');
+      setQuickAddScoreValue('1');
+      setShowQuickAdd(false);
+    } catch (err) {
+      setQuickAddError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกคอมเมนต์ได้');
+    } finally {
+      setIsSavingQuickAdd(false);
+    }
+  };
+
+  const handleAddFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    const epoch = requestEpochRef.current;
+    setAttachmentError(null);
+
+    const added: EvaluationAttachment[] = [];
+    for (const file of files) {
+      try {
+        const currentCount = attachmentsRef.current.length + added.length;
+        const att = await readFileToAttachment(file, currentCount);
+        if (epoch !== requestEpochRef.current) return;
+        added.push(att);
+      } catch (err) {
+        if (epoch !== requestEpochRef.current) return;
+        setAttachmentError(err instanceof Error ? err.message : 'ไม่สามารถแนบไฟล์ได้');
+        break;
+      }
+    }
+
+    if (added.length > 0 && epoch === requestEpochRef.current) {
+      const next = [...attachmentsRef.current, ...added];
+      attachmentsRef.current = next;
+      setAttachments(next);
+    }
+  };
+
+  const handlePasteImage = async (file: File) => {
+    const epoch = requestEpochRef.current;
+    setAttachmentError(null);
+    try {
+      const att = await readFileToAttachment(file, attachmentsRef.current.length);
+      if (epoch !== requestEpochRef.current) return;
+      const normalized = att.name ? att : { ...att, name: 'pasted-image.png' };
+      const next = [...attachmentsRef.current, normalized];
+      attachmentsRef.current = next;
+      setAttachments(next);
+    } catch (err) {
+      if (epoch !== requestEpochRef.current) return;
+      setAttachmentError(err instanceof Error ? err.message : 'ไม่สามารถวางรูปภาพได้');
+    }
+  };
+
+  const handleCaptureTab = async () => {
+    const epoch = requestEpochRef.current;
+    setIsCapturing(true);
+    setAttachmentError(null);
+    try {
+      const result = await onCaptureTab();
+      if (epoch !== requestEpochRef.current) return;
+      if (!result.ok) {
+        setAttachmentError(result.error);
+        return;
+      }
+      const att = dataUrlToImageAttachment(
+        result.dataUrl,
+        undefined,
+        attachmentsRef.current.length,
+      );
+      setAttachments((prev) => [...prev, att]);
+    } catch (err) {
+      if (epoch !== requestEpochRef.current) return;
+      setAttachmentError(err instanceof Error ? err.message : 'ไม่สามารถแคปหน้าจอได้');
+    } finally {
+      if (epoch === requestEpochRef.current) {
+        setIsCapturing(false);
+      }
+    }
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((att) => att.id !== id));
+    setAttachmentError(null);
+  };
+
+  const handleEvaluate = async () => {
+    if (!isAiConfigured(aiConfig) || attachments.length === 0 || isEvaluating) {
+      return;
+    }
+
+    const epoch = requestEpochRef.current;
+    setIsEvaluating(true);
+    setAiError(null);
+
+    try {
+      const result = await onEvaluateAi({
+        subject: activeSubject,
+        assignment: activeAssignment,
+        activeComments,
+        attachments,
+      });
+
+      if (epoch !== requestEpochRef.current) {
+        return;
+      }
+
+      const validSuggestedIds = result.selectedCommentIds.filter((id) =>
+        activeCommentsById.has(id),
+      );
+      setAiResult({
+        ...result,
+        selectedCommentIds: validSuggestedIds,
+      });
+      setAiSuggestedIds(new Set(validSuggestedIds));
+      setSelectedCommentIds((prev) => {
+        const next = [...prev];
+        for (const id of validSuggestedIds) {
+          if (!next.includes(id)) {
+            next.push(id);
+          }
+        }
+        return next;
+      });
+      setIsEvaluating(false);
+    } catch (err) {
+      if (epoch !== requestEpochRef.current) {
+        return;
+      }
+      setAiError(err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้');
+      setIsEvaluating(false);
+    }
+  };
+
+  const handleUseSuggestedNote = (note: string) => {
+    const trimmed = note.trim();
+    if (!trimmed) return;
+    setExtraNote((prev) => {
+      if (!prev.trim()) return trimmed;
+      if (prev.includes(trimmed)) return prev;
+      return `${prev.trim()} ${trimmed}`;
+    });
+  };
+
+  const handleApplyToClassroom = async () => {
+    if (isApplying) return;
+    const epoch = requestEpochRef.current;
+    setIsApplying(true);
+    try {
+      const outcome = await onApplyToClassroom({
+        score: scoreResult.score,
+        commentText: previewText,
+        commentFillMode: bank.preferences.commentFillMode,
+      });
+      if (epoch !== requestEpochRef.current) return;
+      setActionNotice({ notice: outcome.notice, tone: outcome.tone });
+    } catch (err) {
+      if (epoch !== requestEpochRef.current) return;
+      setActionNotice({
+        notice: err instanceof Error ? err.message : 'ไม่สามารถกรอกลง Classroom ได้',
+        tone: 'error',
+      });
+    } finally {
+      if (epoch === requestEpochRef.current) {
+        setIsApplying(false);
+      }
+    }
+  };
+
+  const handleCopy = async () => {
+    try {
+      const copied = await onCopyText(previewText);
+      setActionNotice(
+        copied
+          ? { notice: 'คัดลอกข้อความลงคลิปบอร์ดแล้ว', tone: 'success' }
+          : { notice: 'ไม่สามารถคัดลอกข้อความลงคลิปบอร์ดได้', tone: 'error' },
+      );
+    } catch {
+      setActionNotice({ notice: 'ไม่สามารถคัดลอกข้อความลงคลิปบอร์ดได้', tone: 'error' });
+    }
+  };
+
+  const handleToggleAiPanel = (next: boolean) => {
+    setAiExpanded(next);
+    onToggleAiExpanded?.(next);
+  };
+
+  return (
+    <div className="grade-tab">
+      <div className="grade-scroll-body">
+        <section className="card context-header">
+          <div className="context-selects">
+            <div>
+              <label htmlFor="grade-subject-select" className="field-label">
+                รายวิชา
+              </label>
+              <select
+                id="grade-subject-select"
+                className="select"
+                value={activeSubject?.id ?? ''}
+                onChange={(e) => onSelectSubject(e.target.value)}
+                disabled={sortedSubjects.length === 0}
+              >
+                {sortedSubjects.length === 0 ? (
+                  <option value="">— ยังไม่มีรายวิชา —</option>
+                ) : (
+                  sortedSubjects.map((subject) => (
+                    <option key={subject.id} value={subject.id}>
+                      {subject.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="grade-assignment-select" className="field-label">
+                ใบงาน
+              </label>
+              <select
+                id="grade-assignment-select"
+                className="select"
+                value={activeAssignment?.id ?? ''}
+                onChange={(e) =>
+                  onSelectAssignment(e.target.value === '' ? undefined : e.target.value)
+                }
+                disabled={!activeSubject}
+              >
+                <option value="">— ไม่ระบุใบงาน —</option>
+                {subjectAssignments.map((assignment) => (
+                  <option key={assignment.id} value={assignment.id}>
+                    {assignment.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="status-row">
+            <span className={`status-pill status-pill--${statusPill.tone}`}>
+              {statusPill.label}
+            </span>
+          </div>
+        </section>
+
+        <AiAssistBar
+          aiConfig={aiConfig}
+          expanded={aiExpanded}
+          onToggleExpanded={handleToggleAiPanel}
+          attachments={attachments}
+          isCapturing={isCapturing}
+          isEvaluating={isEvaluating}
+          aiResult={aiResult}
+          aiError={aiError}
+          attachmentError={attachmentError}
+          onCaptureTab={handleCaptureTab}
+          onAddFiles={handleAddFiles}
+          onPasteImage={handlePasteImage}
+          onRemoveAttachment={handleRemoveAttachment}
+          onEvaluate={handleEvaluate}
+          onUseSuggestedNote={handleUseSuggestedNote}
+          onOpenAiSettings={onOpenAiSettings}
+        />
+
+        <div className="comment-toolbar">
+          <input
+            type="search"
+            className="input"
+            placeholder="ค้นหาคอมเมนต์..."
+            aria-label="ค้นหาคอมเมนต์"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-expanded={showQuickAdd}
+            onClick={handleOpenQuickAdd}
+          >
+            + เพิ่มด่วน
+          </button>
+        </div>
+
+        {showQuickAdd ? (
+          <form className="quick-add-card" onSubmit={(e) => void handleSubmitQuickAdd(e)}>
+            <div>
+              <label htmlFor="quick-add-text" className="field-label">
+                ข้อความคอมเมนต์ใหม่
+              </label>
+              <input
+                id="quick-add-text"
+                type="text"
+                className="input"
+                placeholder="เช่น ลืมปิดวงเล็บ"
+                value={quickAddText}
+                onChange={(e) => setQuickAddText(e.target.value)}
+              />
+            </div>
+
+            <div className="quick-add-grid">
+              <div>
+                <label htmlFor="quick-add-scope" className="field-label">
+                  ขอบเขตคอมเมนต์
+                </label>
+                <select
+                  id="quick-add-scope"
+                  className="select"
+                  value={effectiveQuickAddScope}
+                  onChange={(e) => setQuickAddScope(e.target.value as CommentScope)}
+                >
+                  {activeAssignment ? <option value="assignment">ใบงานนี้</option> : null}
+                  {activeSubject ? <option value="subject">รายวิชานี้</option> : null}
+                  <option value="global">ส่วนกลาง</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="quick-add-mode" className="field-label">
+                  ผลต่อคะแนน
+                </label>
+                <select
+                  id="quick-add-mode"
+                  className="select"
+                  value={quickAddScoreMode}
+                  onChange={(e) => setQuickAddScoreMode(e.target.value as ScoreMode)}
+                >
+                  <option value="deduct">หัก (-)</option>
+                  <option value="add">เพิ่ม (+)</option>
+                  <option value="set">กำหนด (=)</option>
+                  <option value="none">ไม่คิดคะแนน</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="quick-add-value" className="field-label">
+                  จำนวนคะแนน
+                </label>
+                <input
+                  id="quick-add-value"
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  className="input"
+                  disabled={quickAddScoreMode === 'none'}
+                  value={quickAddScoreMode === 'none' ? '0' : quickAddScoreValue}
+                  onChange={(e) => setQuickAddScoreValue(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {quickAddError ? (
+              <div className="notice-banner notice-banner--error" role="alert">
+                {quickAddError}
+              </div>
+            ) : null}
+
+            <div className="quick-add-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowQuickAdd(false)}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={isSavingQuickAdd}
+              >
+                {isSavingQuickAdd ? 'กำลังบันทึก...' : 'บันทึกและเลือก'}
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        <div className="comment-groups">
+          {activeAssignment ? (
+            <CommentGroupSection
+              testId="comment-group-assignment"
+              title="ใบงานนี้"
+              comments={filteredAssignmentComments}
+              expanded={groupExpanded.assignment}
+              onToggleExpand={() =>
+                setGroupExpanded((prev) => ({ ...prev, assignment: !prev.assignment }))
+              }
+              selectedIdSet={selectedIdSet}
+              aiSuggestedIds={aiSuggestedIds}
+              onToggleComment={handleToggleComment}
+              emptyText={
+                normalizedQuery
+                  ? 'ไม่พบคอมเมนต์ในใบงานนี้ที่ตรงกับคำค้น'
+                  : 'ยังไม่มีคอมเมนต์เฉพาะใบงานนี้'
+              }
+            />
+          ) : null}
+
+          {activeSubject ? (
+            <CommentGroupSection
+              testId="comment-group-subject"
+              title="รายวิชานี้"
+              comments={filteredSubjectComments}
+              expanded={groupExpanded.subject}
+              onToggleExpand={() =>
+                setGroupExpanded((prev) => ({ ...prev, subject: !prev.subject }))
+              }
+              selectedIdSet={selectedIdSet}
+              aiSuggestedIds={aiSuggestedIds}
+              onToggleComment={handleToggleComment}
+              emptyText={
+                normalizedQuery
+                  ? 'ไม่พบคอมเมนต์ในรายวิชานี้ที่ตรงกับคำค้น'
+                  : 'ยังไม่มีคอมเมนต์เฉพาะรายวิชานี้'
+              }
+            />
+          ) : null}
+
+          <CommentGroupSection
+            testId="comment-group-global"
+            title="ส่วนกลาง"
+            comments={filteredGlobalComments}
+            expanded={groupExpanded.global}
+            onToggleExpand={() =>
+              setGroupExpanded((prev) => ({ ...prev, global: !prev.global }))
+            }
+            selectedIdSet={selectedIdSet}
+            aiSuggestedIds={aiSuggestedIds}
+            onToggleComment={handleToggleComment}
+            emptyText={
+              normalizedQuery
+                ? 'ไม่พบคอมเมนต์ส่วนกลางที่ตรงกับคำค้น'
+                : 'ยังไม่มีคอมเมนต์ส่วนกลาง'
+            }
+          />
+        </div>
+      </div>
+
+      <footer className="dock-footer">
+        <div className="score-bar">
+          <div className="score-inputs">
+            <label htmlFor="grade-score-input" className="field-label" style={{ marginBottom: 0 }}>
+              คะแนน
+            </label>
+            <input
+              id="grade-score-input"
+              type="number"
+              min={0}
+              step="any"
+              inputMode="decimal"
+              className="input score-input"
+              value={displayedScore}
+              onChange={(e) => handleScoreChange(e.target.value)}
+              onBlur={() => setScoreDraft(null)}
+            />
+            <span className="score-slash">/</span>
+            <input
+              id="grade-max-score-input"
+              aria-label="คะแนนเต็ม"
+              type="number"
+              min={0}
+              step="any"
+              inputMode="decimal"
+              className="input max-score-input"
+              value={displayedMaxScore}
+              onChange={(e) => handleMaxScoreChange(e.target.value)}
+              onBlur={() => setMaxScoreDraft(null)}
+            />
+            {manualScoreOverride !== null ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleResetManualScore}
+              >
+                คำนวณใหม่
+              </button>
+            ) : null}
+          </div>
+
+          <div className="quick-score-row" role="group" aria-label="ปุ่มลัดคะแนน">
+            {bank.preferences.quickScores.map((q, index) => (
+              <button
+                key={`${q}-${index}`}
+                type="button"
+                className="quick-score-btn"
+                title={`ตั้งคะแนน ${q}`}
+                onClick={() => handleQuickScore(q)}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="grade-extra-note" className="field-label">
+            หมายเหตุเพิ่มเติม (เฉพาะคนนี้)
+          </label>
+          <input
+            id="grade-extra-note"
+            type="text"
+            className="input"
+            placeholder="พิมพ์ข้อความสั้นๆ เพิ่มเฉพาะนักเรียนคนนี้..."
+            value={extraNote}
+            onChange={(e) => setExtraNote(e.target.value)}
+          />
+        </div>
+
+        <div>
+          <div className="preview-header">
+            <label htmlFor="grade-comment-preview" className="field-label">
+              ข้อความคอมเมนต์ที่จะกรอก
+            </label>
+            {isPreviewCustom ? (
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => {
+                  setIsPreviewCustom(false);
+                  setCustomPreviewText('');
+                }}
+              >
+                ซิงก์จากรายการที่เลือก
+              </button>
+            ) : null}
+          </div>
+          <textarea
+            id="grade-comment-preview"
+            rows={3}
+            className="textarea"
+            placeholder="เลือกคอมเมนต์ด้านบน หรือพิมพ์ข้อความที่ต้องการ..."
+            value={previewText}
+            onChange={(e) => {
+              setIsPreviewCustom(true);
+              setCustomPreviewText(e.target.value);
+            }}
+          />
+        </div>
+
+        {actionNotice ? (
+          <div
+            className={`notice-banner notice-banner--${actionNotice.tone}`}
+            data-testid="action-notice"
+            role={actionNotice.tone === 'error' ? 'alert' : 'status'}
+          >
+            {actionNotice.notice}
+          </div>
+        ) : null}
+
+        <div className="dock-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={isApplying}
+            onClick={() => void handleApplyToClassroom()}
+          >
+            {isApplying ? 'กำลังกรอก...' : 'กรอกลง Classroom'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={!previewText.trim()}
+            onClick={() => void handleCopy()}
+          >
+            Copy
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={resetStudentState}>
+            ล้างค่า
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
