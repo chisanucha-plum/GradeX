@@ -1,0 +1,107 @@
+import {
+  createDefaultAiConfig,
+  createSeedGradingBank,
+  validateGradingBank,
+} from './storageSchema';
+import type { AiConfig, AiProviderType, GradingBankData, LocalApiFormat } from './types';
+
+export const STORAGE_KEYS = {
+  GRADING_BANK: 'gradingBank',
+  AI_CONFIG: 'aiConfig',
+} as const;
+
+/** Minimal async key-value storage abstraction (wraps `chrome.storage.local`). */
+export interface KeyValueArea {
+  get(keys: string[]): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+const AI_PROVIDERS = new Set<AiProviderType>(['gemini', 'local']);
+const LOCAL_API_FORMATS = new Set<LocalApiFormat>(['openai', 'ollama']);
+
+function getDefaultChromeStorageArea(): KeyValueArea {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    throw new Error('chrome.storage.local is not available in this environment');
+  }
+  const local = chrome.storage.local;
+  return {
+    get: (keys: string[]) => local.get(keys),
+    set: (items: Record<string, unknown>) => local.set(items),
+  };
+}
+
+function sanitizeAiConfig(raw: unknown): AiConfig {
+  const defaults = createDefaultAiConfig();
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return defaults;
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    provider: AI_PROVIDERS.has(obj.provider as AiProviderType)
+      ? (obj.provider as AiProviderType)
+      : defaults.provider,
+    geminiApiKey: typeof obj.geminiApiKey === 'string' ? obj.geminiApiKey : defaults.geminiApiKey,
+    geminiModel:
+      typeof obj.geminiModel === 'string' && obj.geminiModel.trim().length > 0
+        ? obj.geminiModel
+        : defaults.geminiModel,
+    localBaseUrl:
+      typeof obj.localBaseUrl === 'string' && obj.localBaseUrl.trim().length > 0
+        ? obj.localBaseUrl
+        : defaults.localBaseUrl,
+    localApiFormat: LOCAL_API_FORMATS.has(obj.localApiFormat as LocalApiFormat)
+      ? (obj.localApiFormat as LocalApiFormat)
+      : defaults.localApiFormat,
+    localModel: typeof obj.localModel === 'string' ? obj.localModel : defaults.localModel,
+  };
+}
+
+/**
+ * Creates a storage client separating `gradingBank` and `aiConfig` under distinct keys.
+ */
+export function createStorageClient(area?: KeyValueArea): {
+  loadGradingBank(): Promise<GradingBankData>;
+  saveGradingBank(data: GradingBankData): Promise<void>;
+  loadAiConfig(): Promise<AiConfig>;
+  saveAiConfig(config: AiConfig): Promise<void>;
+} {
+  const storageArea = area ?? getDefaultChromeStorageArea();
+
+  return {
+    async loadGradingBank(): Promise<GradingBankData> {
+      const result = await storageArea.get([STORAGE_KEYS.GRADING_BANK]);
+      const raw = result[STORAGE_KEYS.GRADING_BANK];
+
+      if (raw === undefined || raw === null) {
+        const seed = createSeedGradingBank();
+        await storageArea.set({ [STORAGE_KEYS.GRADING_BANK]: seed });
+        return seed;
+      }
+
+      const validated = validateGradingBank(raw);
+      if (validated.ok) {
+        return validated.data;
+      }
+
+      return createSeedGradingBank();
+    },
+
+    async saveGradingBank(data: GradingBankData): Promise<void> {
+      const validated = validateGradingBank(data);
+      if (!validated.ok) {
+        throw new Error(validated.error);
+      }
+      await storageArea.set({ [STORAGE_KEYS.GRADING_BANK]: validated.data });
+    },
+
+    async loadAiConfig(): Promise<AiConfig> {
+      const result = await storageArea.get([STORAGE_KEYS.AI_CONFIG]);
+      return sanitizeAiConfig(result[STORAGE_KEYS.AI_CONFIG]);
+    },
+
+    async saveAiConfig(config: AiConfig): Promise<void> {
+      const sanitized = sanitizeAiConfig(config);
+      await storageArea.set({ [STORAGE_KEYS.AI_CONFIG]: sanitized });
+    },
+  };
+}

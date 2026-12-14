@@ -1,0 +1,597 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createDefaultAiConfig,
+  createSeedGradingBank,
+  deleteAssignmentCascade,
+  deleteSubjectCascade,
+  mergeGradingBank,
+  serializeGradingBankExport,
+  validateGradingBank,
+} from '../storageSchema';
+import {
+  createStorageClient,
+  STORAGE_KEYS,
+  type KeyValueArea,
+} from '../storageClient';
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_LOCAL_BASE_URL,
+  SCHEMA_VERSION,
+  type AiConfig,
+  type GradingBankData,
+} from '../types';
+
+function createMemoryArea(initial: Record<string, unknown> = {}): KeyValueArea & {
+  dump: () => Record<string, unknown>;
+} {
+  const store: Record<string, unknown> = { ...initial };
+  return {
+    async get(keys: string[]) {
+      const result: Record<string, unknown> = {};
+      for (const key of keys) {
+        if (key in store) {
+          result[key] = structuredClone(store[key]);
+        }
+      }
+      return result;
+    },
+    async set(items: Record<string, unknown>) {
+      for (const [key, value] of Object.entries(items)) {
+        store[key] = structuredClone(value);
+      }
+    },
+    dump() {
+      return structuredClone(store);
+    },
+  };
+}
+
+describe('createSeedGradingBank & createDefaultAiConfig', () => {
+  it('seeds all 6 exact Python/Global examples from Spec 3.3 with schemaVersion 1', () => {
+    const seed = createSeedGradingBank();
+
+    expect(seed.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(seed.subjects).toHaveLength(1);
+    const pythonSubject = seed.subjects[0];
+    expect(pythonSubject.name).toBe('Python พื้นฐาน');
+    expect(pythonSubject.defaultMaxScore).toBe(10);
+    expect(pythonSubject.defaultScoringBase).toBe('max');
+
+    expect(seed.assignments).toHaveLength(1);
+    const sampleLab = seed.assignments[0];
+    expect(sampleLab.name).toBe('Lab ตัวอย่าง - String & Loop');
+    expect(sampleLab.subjectId).toBe(pythonSubject.id);
+
+    expect(seed.comments).toHaveLength(6);
+
+    const globalComment = seed.comments.find((c) => c.scope === 'global');
+    expect(globalComment).toMatchObject({
+      text: 'ส่งงานไม่ครบ',
+      scope: 'global',
+      scoreMode: 'deduct',
+      scoreValue: 2,
+    });
+
+    const subjectComments = seed.comments.filter((c) => c.scope === 'subject');
+    expect(subjectComments).toHaveLength(2);
+    expect(subjectComments.map((c) => ({
+      text: c.text,
+      subjectId: c.subjectId,
+      scoreMode: c.scoreMode,
+      scoreValue: c.scoreValue,
+    }))).toEqual(
+      expect.arrayContaining([
+        {
+          text: 'เรียน python ไม่ใช้ภาษา c',
+          subjectId: pythonSubject.id,
+          scoreMode: 'set',
+          scoreValue: 0,
+        },
+        {
+          text: 'ตัวแปรไม่ใช่ภาษาไทย',
+          subjectId: pythonSubject.id,
+          scoreMode: 'deduct',
+          scoreValue: 1,
+        },
+      ]),
+    );
+
+    const assignmentComments = seed.comments.filter((c) => c.scope === 'assignment');
+    expect(assignmentComments).toHaveLength(3);
+    expect(assignmentComments.map((c) => ({
+      text: c.text,
+      subjectId: c.subjectId,
+      assignmentId: c.assignmentId,
+      scoreMode: c.scoreMode,
+      scoreValue: c.scoreValue,
+    }))).toEqual(
+      expect.arrayContaining([
+        {
+          text: 'อธิบาย f',
+          subjectId: pythonSubject.id,
+          assignmentId: sampleLab.id,
+          scoreMode: 'none',
+          scoreValue: 0,
+        },
+        {
+          text: 'ยังไม่ใช้ for',
+          subjectId: pythonSubject.id,
+          assignmentId: sampleLab.id,
+          scoreMode: 'deduct',
+          scoreValue: 2,
+        },
+        {
+          text: 'อะไรคือ .replace',
+          subjectId: pythonSubject.id,
+          assignmentId: sampleLab.id,
+          scoreMode: 'none',
+          scoreValue: 0,
+        },
+      ]),
+    );
+
+    expect(seed.preferences).toMatchObject({
+      separator: 'bullet',
+      commentFillMode: 'append',
+      autoResetOnStudentChange: true,
+      autoDetectMaxScore: true,
+      quickScores: [10, 8, 5, 0],
+    });
+  });
+
+  it('creates default AI config with Gemini defaults and empty API key', () => {
+    const config = createDefaultAiConfig();
+    expect(config).toEqual({
+      provider: 'gemini',
+      geminiApiKey: '',
+      geminiModel: DEFAULT_GEMINI_MODEL,
+      localBaseUrl: DEFAULT_LOCAL_BASE_URL,
+      localApiFormat: 'openai',
+      localModel: '',
+    });
+  });
+});
+
+describe('validateGradingBank', () => {
+  it('accepts valid seed data', () => {
+    const seed = createSeedGradingBank();
+    const result = validateGradingBank(seed);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data).toEqual(seed);
+    }
+  });
+
+  it('rejects non-object root values with Thai error messages', () => {
+    expect(validateGradingBank(null).ok).toBe(false);
+    expect(validateGradingBank('invalid').ok).toBe(false);
+    expect(validateGradingBank([]).ok).toBe(false);
+  });
+
+  it('rejects missing or unsupported schemaVersion', () => {
+    const seed = createSeedGradingBank();
+    const withoutVersion = { ...seed } as Record<string, unknown>;
+    delete withoutVersion.schemaVersion;
+    expect(validateGradingBank(withoutVersion)).toMatchObject({ ok: false });
+
+    const wrongVersion = { ...seed, schemaVersion: 2 };
+    const result = validateGradingBank(wrongVersion);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('schemaVersion');
+    }
+  });
+
+  it('rejects invalid scoreMode and negative scoreValue', () => {
+    const seed = createSeedGradingBank();
+    const badMode = structuredClone(seed) as unknown as {
+      comments: Array<Record<string, unknown>>;
+    };
+    badMode.comments[0].scoreMode = 'multiply';
+    expect(validateGradingBank(badMode).ok).toBe(false);
+
+    const negativeScore = structuredClone(seed);
+    negativeScore.comments[0].scoreValue = -1;
+    expect(validateGradingBank(negativeScore).ok).toBe(false);
+  });
+
+  it('rejects dangling foreign keys across assignments and scoped comments', () => {
+    const seed = createSeedGradingBank();
+
+    // Assignment referencing non-existent subjectId
+    const badAssignment = structuredClone(seed);
+    badAssignment.assignments[0].subjectId = 'non-existent-subject';
+    expect(validateGradingBank(badAssignment).ok).toBe(false);
+
+    // Subject-scoped comment missing or dangling subjectId
+    const badSubjectComment = structuredClone(seed);
+    const subjComment = badSubjectComment.comments.find((c) => c.scope === 'subject')!;
+    subjComment.subjectId = 'missing-subject';
+    expect(validateGradingBank(badSubjectComment).ok).toBe(false);
+
+    const missingSubjectComment = structuredClone(seed);
+    delete missingSubjectComment.comments.find((c) => c.scope === 'subject')!.subjectId;
+    expect(validateGradingBank(missingSubjectComment).ok).toBe(false);
+
+    // Assignment-scoped comment referencing non-existent assignmentId
+    const badAssignmentComment = structuredClone(seed);
+    const asnComment = badAssignmentComment.comments.find((c) => c.scope === 'assignment')!;
+    asnComment.assignmentId = 'missing-assignment';
+    expect(validateGradingBank(badAssignmentComment).ok).toBe(false);
+
+    // Assignment-scoped comment whose assignment belongs to a different subject
+    const crossSubjectBank = structuredClone(seed);
+    crossSubjectBank.subjects.push({
+      id: 'subj-other',
+      name: 'Web Dev',
+      defaultMaxScore: 20,
+      defaultScoringBase: 'max',
+      order: 1,
+    });
+    const crossComment = crossSubjectBank.comments.find((c) => c.scope === 'assignment')!;
+    crossComment.subjectId = 'subj-other';
+    expect(validateGradingBank(crossSubjectBank).ok).toBe(false);
+  });
+
+  it('rejects duplicate IDs within subjects, assignments, or comments', () => {
+    const seed = createSeedGradingBank();
+
+    const dupSubj = structuredClone(seed);
+    dupSubj.subjects.push({ ...seed.subjects[0], name: 'Duplicate Subj' });
+    expect(validateGradingBank(dupSubj).ok).toBe(false);
+
+    const dupAssign = structuredClone(seed);
+    dupAssign.assignments.push({ ...seed.assignments[0], name: 'Duplicate Lab' });
+    expect(validateGradingBank(dupAssign).ok).toBe(false);
+
+    const dupComment = structuredClone(seed);
+    dupComment.comments.push({ ...seed.comments[0], text: 'ข้อความซ้ำ ID' });
+    expect(validateGradingBank(dupComment).ok).toBe(false);
+  });
+});
+
+describe('serializeGradingBankExport', () => {
+  it('outputs valid JSON and strips accidental secret or unknown properties', () => {
+    const seed = createSeedGradingBank();
+    const dirty = {
+      ...seed,
+      aiConfig: {
+        provider: 'gemini',
+        geminiApiKey: 'AIzaSySECRET_KEY_12345',
+      },
+      geminiApiKey: 'AIzaSyTOPLEVEL_SECRET',
+      subjects: [
+        {
+          ...seed.subjects[0],
+          geminiApiKey: 'LEAK_IN_SUBJECT',
+        },
+      ],
+      preferences: {
+        ...seed.preferences,
+        geminiApiKey: 'LEAK_IN_PREFS',
+      },
+    } as unknown as GradingBankData;
+
+    const json = serializeGradingBankExport(dirty);
+    expect(json).not.toContain('AIzaSy');
+    expect(json).not.toContain('geminiApiKey');
+    expect(json).not.toContain('aiConfig');
+
+    const parsed = JSON.parse(json) as unknown;
+    const validated = validateGradingBank(parsed);
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.data).toEqual(seed);
+    }
+  });
+});
+
+describe('mergeGradingBank', () => {
+  it('merges non-duplicate subjects, assignments, and comments while preserving existing items and preferences', () => {
+    const existing = createSeedGradingBank();
+    existing.preferences.separator = 'comma';
+    existing.preferences.quickScores = [20, 15, 10, 0];
+
+    const incoming: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        // Duplicate by id & name (should preserve existing subject)
+        {
+          ...existing.subjects[0],
+          defaultMaxScore: 99,
+        },
+        // Duplicate by name with different id (should remap children to existing subject id)
+        {
+          id: 'subj-python-dup-id',
+          name: 'Python พื้นฐาน',
+          defaultMaxScore: 50,
+          defaultScoringBase: 'zero',
+          order: 0,
+        },
+        // Brand new subject
+        {
+          id: 'subj-java',
+          name: 'Java OOP',
+          defaultMaxScore: 20,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+      assignments: [
+        // Duplicate assignment under existing subject
+        {
+          ...existing.assignments[0],
+          name: 'Lab ตัวอย่าง - String & Loop',
+        },
+        // New assignment referencing the deduplicated subject ID
+        {
+          id: 'assign-python-dict',
+          subjectId: 'subj-python-dup-id',
+          name: 'Lab Dictionary',
+          order: 1,
+        },
+        // New assignment under new subject
+        {
+          id: 'assign-java-class',
+          subjectId: 'subj-java',
+          name: 'Lab Class & Object',
+          order: 0,
+        },
+      ],
+      comments: [
+        // Duplicate global comment
+        {
+          ...existing.comments[0],
+          scoreValue: 9,
+        },
+        // New global comment
+        {
+          id: 'cmt-global-late',
+          text: 'ส่งช้ากว่ากำหนด',
+          scope: 'global',
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 1,
+        },
+        // New assignment comment referencing deduplicated subject + new assignment
+        {
+          id: 'cmt-python-dict-missing',
+          text: 'ยังไม่ใช้ .get()',
+          scope: 'assignment',
+          subjectId: 'subj-python-dup-id',
+          assignmentId: 'assign-python-dict',
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 0,
+        },
+        // New subject comment under Java
+        {
+          id: 'cmt-java-naming',
+          text: 'ตั้งชื่อคลาสขึ้นต้นตัวใหญ่',
+          scope: 'subject',
+          subjectId: 'subj-java',
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 0,
+        },
+      ],
+      preferences: {
+        separator: 'newline',
+        commentFillMode: 'replace',
+        autoResetOnStudentChange: false,
+        autoDetectMaxScore: false,
+        quickScores: [5, 0],
+      },
+    };
+
+    const merged = mergeGradingBank(existing, incoming);
+
+    // Preferences preserved from existing
+    expect(merged.preferences).toEqual(existing.preferences);
+
+    // Subjects: existing Python + new Java (no duplicate Python)
+    expect(merged.subjects.map((s) => s.id)).toEqual([
+      existing.subjects[0].id,
+      'subj-java',
+    ]);
+    expect(merged.subjects[0].defaultMaxScore).toBe(10);
+
+    // Assignments: existing Lab + Lab Dictionary (remapped to existing Python subject) + Java Lab
+    expect(merged.assignments.map((a) => a.id)).toEqual([
+      existing.assignments[0].id,
+      'assign-python-dict',
+      'assign-java-class',
+    ]);
+    const dictLab = merged.assignments.find((a) => a.id === 'assign-python-dict')!;
+    expect(dictLab.subjectId).toBe(existing.subjects[0].id);
+
+    // Comments: 6 existing + 3 new, existing global comment kept at scoreValue 2
+    expect(merged.comments).toHaveLength(9);
+    expect(merged.comments.find((c) => c.id === existing.comments[0].id)?.scoreValue).toBe(2);
+    const dictComment = merged.comments.find((c) => c.id === 'cmt-python-dict-missing')!;
+    expect(dictComment.subjectId).toBe(existing.subjects[0].id);
+    expect(dictComment.assignmentId).toBe('assign-python-dict');
+
+    // Merged bank passes full referential integrity validation
+    expect(validateGradingBank(merged).ok).toBe(true);
+  });
+
+  it('resolves colliding assignment IDs across different subjects without breaking foreign keys', () => {
+    const existing = createSeedGradingBank();
+    const incoming: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        {
+          id: 'subj-web',
+          name: 'Web Programming',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+      assignments: [
+        {
+          id: existing.assignments[0].id,
+          subjectId: 'subj-web',
+          name: 'HTML Basics',
+          order: 0,
+        },
+      ],
+      comments: [
+        {
+          id: 'cmt-web-alt',
+          text: 'ลืมใส่ alt ใน img',
+          scope: 'assignment',
+          subjectId: 'subj-web',
+          assignmentId: existing.assignments[0].id,
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 0,
+        },
+      ],
+      preferences: existing.preferences,
+    };
+
+    const merged = mergeGradingBank(existing, incoming);
+    expect(merged.assignments).toHaveLength(2);
+    const webAssignment = merged.assignments.find((a) => a.subjectId === 'subj-web')!;
+    expect(webAssignment.id).not.toBe(existing.assignments[0].id);
+    const webComment = merged.comments.find((c) => c.id === 'cmt-web-alt')!;
+    expect(webComment.assignmentId).toBe(webAssignment.id);
+    expect(validateGradingBank(merged).ok).toBe(true);
+  });
+});
+
+describe('deleteSubjectCascade & deleteAssignmentCascade', () => {
+  it('deleteSubjectCascade removes subject, its assignments, its scoped comments, and clears matching selection prefs', () => {
+    const base = createSeedGradingBank();
+    const extraBank: GradingBankData = {
+      ...base,
+      subjects: [
+        ...base.subjects,
+        {
+          id: 'subj-sql',
+          name: 'SQL Database',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+      assignments: [
+        ...base.assignments,
+        {
+          id: 'assign-sql-1',
+          subjectId: 'subj-sql',
+          name: 'SELECT Basics',
+          order: 0,
+        },
+      ],
+      comments: [
+        ...base.comments,
+        {
+          id: 'cmt-sql-join',
+          text: 'ลืมเงื่อนไข JOIN',
+          scope: 'assignment',
+          subjectId: 'subj-sql',
+          assignmentId: 'assign-sql-1',
+          scoreMode: 'deduct',
+          scoreValue: 2,
+          order: 0,
+        },
+      ],
+      preferences: {
+        ...base.preferences,
+        lastSelectedSubjectId: base.subjects[0].id,
+        lastSelectedAssignmentId: base.assignments[0].id,
+      },
+    };
+
+    const after = deleteSubjectCascade(extraBank, base.subjects[0].id);
+
+    expect(after.subjects.map((s) => s.id)).toEqual(['subj-sql']);
+    expect(after.assignments.map((a) => a.id)).toEqual(['assign-sql-1']);
+    expect(after.comments.map((c) => c.text)).toEqual(['ส่งงานไม่ครบ', 'ลืมเงื่อนไข JOIN']);
+    expect(after.preferences.lastSelectedSubjectId).toBeUndefined();
+    expect(after.preferences.lastSelectedAssignmentId).toBeUndefined();
+    expect(validateGradingBank(after).ok).toBe(true);
+  });
+
+  it('deleteAssignmentCascade removes assignment, its assignment-scoped comments, and clears matching assignment pref', () => {
+    const base = createSeedGradingBank();
+    const pythonSubjectId = base.subjects[0].id;
+    const sampleLabId = base.assignments[0].id;
+
+    const bank: GradingBankData = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        lastSelectedSubjectId: pythonSubjectId,
+        lastSelectedAssignmentId: sampleLabId,
+      },
+    };
+
+    const after = deleteAssignmentCascade(bank, sampleLabId);
+
+    expect(after.subjects).toHaveLength(1);
+    expect(after.assignments).toHaveLength(0);
+    // Global (1) + Subject (2) remain; Assignment (3) removed
+    expect(after.comments).toHaveLength(3);
+    expect(after.comments.every((c) => c.scope !== 'assignment')).toBe(true);
+    expect(after.preferences.lastSelectedSubjectId).toBe(pythonSubjectId);
+    expect(after.preferences.lastSelectedAssignmentId).toBeUndefined();
+    expect(validateGradingBank(after).ok).toBe(true);
+  });
+});
+
+describe('createStorageClient', () => {
+  it('seeds gradingBank automatically when empty and stores gradingBank & aiConfig under distinct keys', async () => {
+    const area = createMemoryArea();
+    const client = createStorageClient(area);
+
+    const loadedBank = await client.loadGradingBank();
+    expect(loadedBank).toEqual(createSeedGradingBank());
+
+    const dumpAfterSeed = area.dump();
+    expect(dumpAfterSeed[STORAGE_KEYS.GRADING_BANK]).toEqual(loadedBank);
+    expect(dumpAfterSeed[STORAGE_KEYS.AI_CONFIG]).toBeUndefined();
+
+    const defaultAi = await client.loadAiConfig();
+    expect(defaultAi).toEqual(createDefaultAiConfig());
+
+    const customAi: AiConfig = {
+      provider: 'local',
+      geminiApiKey: 'secret-key-should-stay-isolated',
+      geminiModel: DEFAULT_GEMINI_MODEL,
+      localBaseUrl: 'http://localhost:11434',
+      localApiFormat: 'ollama',
+      localModel: 'qwen2.5vl',
+    };
+    await client.saveAiConfig(customAi);
+
+    const updatedBank = deleteAssignmentCascade(loadedBank, loadedBank.assignments[0].id);
+    await client.saveGradingBank(updatedBank);
+
+    const reloadedAi = await client.loadAiConfig();
+    const reloadedBank = await client.loadGradingBank();
+    expect(reloadedAi).toEqual(customAi);
+    expect(reloadedBank).toEqual(updatedBank);
+
+    // Ensure gradingBank storage entry does not contain aiConfig secrets
+    const rawDump = JSON.stringify(area.dump()[STORAGE_KEYS.GRADING_BANK]);
+    expect(rawDump).not.toContain('secret-key-should-stay-isolated');
+  });
+
+  it('falls back to seed data if stored gradingBank is corrupted and rejects invalid saves', async () => {
+    const area = createMemoryArea({
+      [STORAGE_KEYS.GRADING_BANK]: { schemaVersion: 999, broken: true },
+    });
+    const client = createStorageClient(area);
+
+    const loaded = await client.loadGradingBank();
+    expect(loaded).toEqual(createSeedGradingBank());
+
+    await expect(
+      client.saveGradingBank({ schemaVersion: 2 } as unknown as GradingBankData),
+    ).rejects.toThrow();
+  });
+});

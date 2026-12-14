@@ -1,0 +1,730 @@
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_LOCAL_BASE_URL,
+  SCHEMA_VERSION,
+  type AiConfig,
+  type AppPreferences,
+  type Assignment,
+  type CommentFillMode,
+  type CommentItem,
+  type CommentScope,
+  type CommentSeparator,
+  type GradingBankData,
+  type ScoreMode,
+  type ScoringBase,
+  type Subject,
+} from './types';
+
+const SCORE_MODES = new Set<ScoreMode>(['deduct', 'add', 'set', 'none']);
+const SCORING_BASES = new Set<ScoringBase>(['max', 'zero']);
+const COMMENT_SCOPES = new Set<CommentScope>(['global', 'subject', 'assignment']);
+const COMMENT_SEPARATORS = new Set<CommentSeparator>(['newline', 'bullet', 'comma']);
+const COMMENT_FILL_MODES = new Set<CommentFillMode>(['append', 'replace']);
+
+const SEED_SUBJECT_ID = 'subj-python-basics';
+const SEED_ASSIGNMENT_ID = 'assign-python-string-loop';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function cloneSubject(subject: Subject): Subject {
+  return {
+    id: subject.id,
+    name: subject.name,
+    defaultMaxScore: subject.defaultMaxScore,
+    defaultScoringBase: subject.defaultScoringBase,
+    ...(subject.rubricContext !== undefined ? { rubricContext: subject.rubricContext } : {}),
+    order: subject.order,
+  };
+}
+
+function cloneAssignment(assignment: Assignment, subjectIdOverride?: string): Assignment {
+  return {
+    id: assignment.id,
+    subjectId: subjectIdOverride ?? assignment.subjectId,
+    name: assignment.name,
+    ...(assignment.maxScore !== undefined ? { maxScore: assignment.maxScore } : {}),
+    ...(assignment.scoringBase !== undefined ? { scoringBase: assignment.scoringBase } : {}),
+    ...(assignment.rubricContext !== undefined ? { rubricContext: assignment.rubricContext } : {}),
+    order: assignment.order,
+  };
+}
+
+function cloneComment(
+  comment: CommentItem,
+  subjectIdOverride?: string,
+  assignmentIdOverride?: string,
+): CommentItem {
+  const subjectId =
+    comment.scope === 'global' ? undefined : (subjectIdOverride ?? comment.subjectId);
+  const assignmentId =
+    comment.scope === 'assignment' ? (assignmentIdOverride ?? comment.assignmentId) : undefined;
+
+  return {
+    id: comment.id,
+    text: comment.text,
+    scope: comment.scope,
+    ...(subjectId !== undefined ? { subjectId } : {}),
+    ...(assignmentId !== undefined ? { assignmentId } : {}),
+    scoreMode: comment.scoreMode,
+    scoreValue: comment.scoreValue,
+    order: comment.order,
+  };
+}
+
+function clonePreferences(
+  prefs: AppPreferences,
+  validSubjectIds?: Set<string>,
+  validAssignmentMap?: Map<string, Assignment>,
+): AppPreferences {
+  let lastSelectedSubjectId = prefs.lastSelectedSubjectId;
+  let lastSelectedAssignmentId = prefs.lastSelectedAssignmentId;
+
+  if (validSubjectIds && lastSelectedSubjectId !== undefined && !validSubjectIds.has(lastSelectedSubjectId)) {
+    lastSelectedSubjectId = undefined;
+    lastSelectedAssignmentId = undefined;
+  }
+
+  if (validAssignmentMap && lastSelectedAssignmentId !== undefined) {
+    const selectedAssignment = validAssignmentMap.get(lastSelectedAssignmentId);
+    if (
+      !selectedAssignment ||
+      (lastSelectedSubjectId !== undefined && selectedAssignment.subjectId !== lastSelectedSubjectId)
+    ) {
+      lastSelectedAssignmentId = undefined;
+    }
+  }
+
+  return {
+    separator: prefs.separator,
+    commentFillMode: prefs.commentFillMode,
+    autoResetOnStudentChange: prefs.autoResetOnStudentChange,
+    autoDetectMaxScore: prefs.autoDetectMaxScore,
+    quickScores: [...prefs.quickScores],
+    ...(lastSelectedSubjectId !== undefined ? { lastSelectedSubjectId } : {}),
+    ...(lastSelectedAssignmentId !== undefined ? { lastSelectedAssignmentId } : {}),
+    ...(prefs.aiPanelExpanded !== undefined ? { aiPanelExpanded: prefs.aiPanelExpanded } : {}),
+  };
+}
+
+function sanitizeGradingBank(data: GradingBankData): GradingBankData {
+  const subjects = data.subjects.map(cloneSubject);
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  const assignments = data.assignments.map((a) => cloneAssignment(a));
+  const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+  const comments = data.comments.map((c) => cloneComment(c));
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    subjects,
+    assignments,
+    comments,
+    preferences: clonePreferences(data.preferences, subjectIds, assignmentMap),
+  };
+}
+
+/** Creates the first-launch grading bank seeded with Spec §3.3 examples. */
+export function createSeedGradingBank(): GradingBankData {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    subjects: [
+      {
+        id: SEED_SUBJECT_ID,
+        name: 'Python พื้นฐาน',
+        defaultMaxScore: 10,
+        defaultScoringBase: 'max',
+        order: 0,
+      },
+    ],
+    assignments: [
+      {
+        id: SEED_ASSIGNMENT_ID,
+        subjectId: SEED_SUBJECT_ID,
+        name: 'Lab ตัวอย่าง - String & Loop',
+        order: 0,
+      },
+    ],
+    comments: [
+      {
+        id: 'cmt-global-incomplete',
+        text: 'ส่งงานไม่ครบ',
+        scope: 'global',
+        scoreMode: 'deduct',
+        scoreValue: 2,
+        order: 0,
+      },
+      {
+        id: 'cmt-subj-no-c',
+        text: 'เรียน python ไม่ใช้ภาษา c',
+        scope: 'subject',
+        subjectId: SEED_SUBJECT_ID,
+        scoreMode: 'set',
+        scoreValue: 0,
+        order: 0,
+      },
+      {
+        id: 'cmt-subj-thai-var',
+        text: 'ตัวแปรไม่ใช่ภาษาไทย',
+        scope: 'subject',
+        subjectId: SEED_SUBJECT_ID,
+        scoreMode: 'deduct',
+        scoreValue: 1,
+        order: 1,
+      },
+      {
+        id: 'cmt-assign-explain-f',
+        text: 'อธิบาย f',
+        scope: 'assignment',
+        subjectId: SEED_SUBJECT_ID,
+        assignmentId: SEED_ASSIGNMENT_ID,
+        scoreMode: 'none',
+        scoreValue: 0,
+        order: 0,
+      },
+      {
+        id: 'cmt-assign-no-for',
+        text: 'ยังไม่ใช้ for',
+        scope: 'assignment',
+        subjectId: SEED_SUBJECT_ID,
+        assignmentId: SEED_ASSIGNMENT_ID,
+        scoreMode: 'deduct',
+        scoreValue: 2,
+        order: 1,
+      },
+      {
+        id: 'cmt-assign-what-replace',
+        text: 'อะไรคือ .replace',
+        scope: 'assignment',
+        subjectId: SEED_SUBJECT_ID,
+        assignmentId: SEED_ASSIGNMENT_ID,
+        scoreMode: 'none',
+        scoreValue: 0,
+        order: 2,
+      },
+    ],
+    preferences: {
+      separator: 'bullet',
+      commentFillMode: 'append',
+      autoResetOnStudentChange: true,
+      autoDetectMaxScore: true,
+      quickScores: [10, 8, 5, 0],
+      lastSelectedSubjectId: SEED_SUBJECT_ID,
+      lastSelectedAssignmentId: SEED_ASSIGNMENT_ID,
+      aiPanelExpanded: false,
+    },
+  };
+}
+
+/** Creates the default AI configuration stored separately from the grading bank. */
+export function createDefaultAiConfig(): AiConfig {
+  return {
+    provider: 'gemini',
+    geminiApiKey: '',
+    geminiModel: DEFAULT_GEMINI_MODEL,
+    localBaseUrl: DEFAULT_LOCAL_BASE_URL,
+    localApiFormat: 'openai',
+    localModel: '',
+  };
+}
+
+function validateSubject(raw: unknown, seenIds: Set<string>): { ok: true; value: Subject } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'ข้อมูลรายวิชาไม่ถูกต้อง' };
+  }
+  if (!isNonEmptyString(raw.id)) {
+    return { ok: false, error: 'รหัสรายวิชาต้องไม่ว่าง' };
+  }
+  if (seenIds.has(raw.id)) {
+    return { ok: false, error: `พบรหัสวิชาซ้ำ: ${raw.id}` };
+  }
+  if (!isNonEmptyString(raw.name)) {
+    return { ok: false, error: 'ชื่อรายวิชาต้องไม่ว่าง' };
+  }
+  if (!isNonNegativeNumber(raw.defaultMaxScore)) {
+    return { ok: false, error: 'คะแนนเต็มเริ่มต้นของรายวิชาต้องเป็นตัวเลขที่ไม่ติดลบ' };
+  }
+  if (!SCORING_BASES.has(raw.defaultScoringBase as ScoringBase)) {
+    return { ok: false, error: 'ฐานคะแนนเริ่มต้นของรายวิชาไม่ถูกต้อง' };
+  }
+  if (raw.rubricContext !== undefined && typeof raw.rubricContext !== 'string') {
+    return { ok: false, error: 'คำอธิบายเกณฑ์รายวิชาต้องเป็นข้อความ' };
+  }
+  if (!isFiniteNumber(raw.order)) {
+    return { ok: false, error: 'ลำดับรายวิชาไม่ถูกต้อง' };
+  }
+
+  seenIds.add(raw.id);
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      name: raw.name,
+      defaultMaxScore: raw.defaultMaxScore,
+      defaultScoringBase: raw.defaultScoringBase as ScoringBase,
+      ...(raw.rubricContext !== undefined ? { rubricContext: raw.rubricContext } : {}),
+      order: raw.order,
+    },
+  };
+}
+
+function validateAssignment(
+  raw: unknown,
+  seenIds: Set<string>,
+  subjectIds: Set<string>,
+): { ok: true; value: Assignment } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'ข้อมูลใบงานไม่ถูกต้อง' };
+  }
+  if (!isNonEmptyString(raw.id)) {
+    return { ok: false, error: 'รหัสใบงานต้องไม่ว่าง' };
+  }
+  if (seenIds.has(raw.id)) {
+    return { ok: false, error: `พบรหัสใบงานซ้ำ: ${raw.id}` };
+  }
+  if (!isNonEmptyString(raw.subjectId) || !subjectIds.has(raw.subjectId)) {
+    return { ok: false, error: 'พบใบงานที่อ้างอิงรายวิชาที่ไม่มีอยู่' };
+  }
+  if (!isNonEmptyString(raw.name)) {
+    return { ok: false, error: 'ชื่อใบงานต้องไม่ว่าง' };
+  }
+  if (raw.maxScore !== undefined && !isNonNegativeNumber(raw.maxScore)) {
+    return { ok: false, error: 'คะแนนเต็มของใบงานต้องเป็นตัวเลขที่ไม่ติดลบ' };
+  }
+  if (raw.scoringBase !== undefined && !SCORING_BASES.has(raw.scoringBase as ScoringBase)) {
+    return { ok: false, error: 'ฐานคะแนนของใบงานไม่ถูกต้อง' };
+  }
+  if (raw.rubricContext !== undefined && typeof raw.rubricContext !== 'string') {
+    return { ok: false, error: 'คำอธิบายเกณฑ์ใบงานต้องเป็นข้อความ' };
+  }
+  if (!isFiniteNumber(raw.order)) {
+    return { ok: false, error: 'ลำดับใบงานไม่ถูกต้อง' };
+  }
+
+  seenIds.add(raw.id);
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      subjectId: raw.subjectId,
+      name: raw.name,
+      ...(raw.maxScore !== undefined ? { maxScore: raw.maxScore } : {}),
+      ...(raw.scoringBase !== undefined ? { scoringBase: raw.scoringBase as ScoringBase } : {}),
+      ...(raw.rubricContext !== undefined ? { rubricContext: raw.rubricContext } : {}),
+      order: raw.order,
+    },
+  };
+}
+
+function validateComment(
+  raw: unknown,
+  seenIds: Set<string>,
+  subjectIds: Set<string>,
+  assignmentMap: Map<string, Assignment>,
+): { ok: true; value: CommentItem } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'ข้อมูลคอมเมนต์ไม่ถูกต้อง' };
+  }
+  if (!isNonEmptyString(raw.id)) {
+    return { ok: false, error: 'รหัสคอมเมนต์ต้องไม่ว่าง' };
+  }
+  if (seenIds.has(raw.id)) {
+    return { ok: false, error: `พบรหัสคอมเมนต์ซ้ำ: ${raw.id}` };
+  }
+  if (!isNonEmptyString(raw.text)) {
+    return { ok: false, error: 'ข้อความคอมเมนต์ต้องไม่ว่าง' };
+  }
+  if (!COMMENT_SCOPES.has(raw.scope as CommentScope)) {
+    return { ok: false, error: 'ขอบเขตคอมเมนต์ไม่ถูกต้อง' };
+  }
+  if (!SCORE_MODES.has(raw.scoreMode as ScoreMode)) {
+    return { ok: false, error: 'รูปแบบการคิดคะแนนของคอมเมนต์ไม่ถูกต้อง' };
+  }
+  if (!isNonNegativeNumber(raw.scoreValue)) {
+    return { ok: false, error: 'ค่าคะแนนของคอมเมนต์ต้องเป็นตัวเลขที่ไม่ติดลบ' };
+  }
+  if (!isFiniteNumber(raw.order)) {
+    return { ok: false, error: 'ลำดับคอมเมนต์ไม่ถูกต้อง' };
+  }
+
+  const scope = raw.scope as CommentScope;
+  let subjectId: string | undefined;
+  let assignmentId: string | undefined;
+
+  if (scope === 'subject' || scope === 'assignment') {
+    if (!isNonEmptyString(raw.subjectId) || !subjectIds.has(raw.subjectId)) {
+      return { ok: false, error: 'พบคอมเมนต์ที่อ้างอิงรายวิชาที่ไม่มีอยู่' };
+    }
+    subjectId = raw.subjectId;
+  }
+
+  if (scope === 'assignment') {
+    if (!isNonEmptyString(raw.assignmentId)) {
+      return { ok: false, error: 'คอมเมนต์ระดับใบงานต้องระบุรหัสใบงาน' };
+    }
+    const assignment = assignmentMap.get(raw.assignmentId);
+    if (!assignment) {
+      return { ok: false, error: 'พบคอมเมนต์ที่อ้างอิงใบงานที่ไม่มีอยู่' };
+    }
+    if (assignment.subjectId !== subjectId) {
+      return { ok: false, error: 'พบคอมเมนต์ที่อ้างอิงใบงานไม่ตรงกับรายวิชา' };
+    }
+    assignmentId = raw.assignmentId;
+  }
+
+  seenIds.add(raw.id);
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      text: raw.text,
+      scope,
+      ...(subjectId !== undefined ? { subjectId } : {}),
+      ...(assignmentId !== undefined ? { assignmentId } : {}),
+      scoreMode: raw.scoreMode as ScoreMode,
+      scoreValue: raw.scoreValue,
+      order: raw.order,
+    },
+  };
+}
+
+function validatePreferences(
+  raw: unknown,
+  subjectIds: Set<string>,
+  assignmentMap: Map<string, Assignment>,
+): { ok: true; value: AppPreferences } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'ข้อมูลการตั้งค่าไม่ถูกต้อง' };
+  }
+  if (!COMMENT_SEPARATORS.has(raw.separator as CommentSeparator)) {
+    return { ok: false, error: 'รูปแบบตัวคั่นคอมเมนต์ไม่ถูกต้อง' };
+  }
+  if (!COMMENT_FILL_MODES.has(raw.commentFillMode as CommentFillMode)) {
+    return { ok: false, error: 'โหมดการกรอกคอมเมนต์ไม่ถูกต้อง' };
+  }
+  if (typeof raw.autoResetOnStudentChange !== 'boolean') {
+    return { ok: false, error: 'ค่า autoResetOnStudentChange ต้องเป็น boolean' };
+  }
+  if (typeof raw.autoDetectMaxScore !== 'boolean') {
+    return { ok: false, error: 'ค่า autoDetectMaxScore ต้องเป็น boolean' };
+  }
+  if (!Array.isArray(raw.quickScores) || !raw.quickScores.every(isNonNegativeNumber)) {
+    return { ok: false, error: 'ปุ่มลัดคะแนนต้องเป็นรายการตัวเลขที่ไม่ติดลบ' };
+  }
+  if (raw.lastSelectedSubjectId !== undefined && typeof raw.lastSelectedSubjectId !== 'string') {
+    return { ok: false, error: 'lastSelectedSubjectId ต้องเป็นข้อความ' };
+  }
+  if (raw.lastSelectedAssignmentId !== undefined && typeof raw.lastSelectedAssignmentId !== 'string') {
+    return { ok: false, error: 'lastSelectedAssignmentId ต้องเป็นข้อความ' };
+  }
+  if (raw.aiPanelExpanded !== undefined && typeof raw.aiPanelExpanded !== 'boolean') {
+    return { ok: false, error: 'aiPanelExpanded ต้องเป็น boolean' };
+  }
+
+  const prefs: AppPreferences = {
+    separator: raw.separator as CommentSeparator,
+    commentFillMode: raw.commentFillMode as CommentFillMode,
+    autoResetOnStudentChange: raw.autoResetOnStudentChange,
+    autoDetectMaxScore: raw.autoDetectMaxScore,
+    quickScores: [...raw.quickScores],
+    ...(raw.lastSelectedSubjectId !== undefined ? { lastSelectedSubjectId: raw.lastSelectedSubjectId } : {}),
+    ...(raw.lastSelectedAssignmentId !== undefined
+      ? { lastSelectedAssignmentId: raw.lastSelectedAssignmentId }
+      : {}),
+    ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
+  };
+
+  return {
+    ok: true,
+    value: clonePreferences(prefs, subjectIds, assignmentMap),
+  };
+}
+
+/**
+ * Validates unknown JSON input against GradingBankData schema and referential integrity.
+ */
+export function validateGradingBank(
+  raw: unknown,
+): { ok: true; data: GradingBankData } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'ข้อมูลไม่ถูกต้อง: รูปแบบต้องเป็นอ็อบเจกต์ JSON' };
+  }
+  if (raw.schemaVersion !== SCHEMA_VERSION) {
+    return { ok: false, error: 'ไม่รองรับ schemaVersion (ต้องเป็นเวอร์ชัน 1)' };
+  }
+  if (!Array.isArray(raw.subjects)) {
+    return { ok: false, error: 'ข้อมูลไม่ถูกต้อง: subjects ต้องเป็นรายการ' };
+  }
+  if (!Array.isArray(raw.assignments)) {
+    return { ok: false, error: 'ข้อมูลไม่ถูกต้อง: assignments ต้องเป็นรายการ' };
+  }
+  if (!Array.isArray(raw.comments)) {
+    return { ok: false, error: 'ข้อมูลไม่ถูกต้อง: comments ต้องเป็นรายการ' };
+  }
+
+  const subjectIds = new Set<string>();
+  const subjects: Subject[] = [];
+  for (const item of raw.subjects) {
+    const res = validateSubject(item, subjectIds);
+    if (!res.ok) return res;
+    subjects.push(res.value);
+  }
+
+  const assignmentIds = new Set<string>();
+  const assignments: Assignment[] = [];
+  const assignmentMap = new Map<string, Assignment>();
+  for (const item of raw.assignments) {
+    const res = validateAssignment(item, assignmentIds, subjectIds);
+    if (!res.ok) return res;
+    assignments.push(res.value);
+    assignmentMap.set(res.value.id, res.value);
+  }
+
+  const commentIds = new Set<string>();
+  const comments: CommentItem[] = [];
+  for (const item of raw.comments) {
+    const res = validateComment(item, commentIds, subjectIds, assignmentMap);
+    if (!res.ok) return res;
+    comments.push(res.value);
+  }
+
+  const prefsRes = validatePreferences(raw.preferences, subjectIds, assignmentMap);
+  if (!prefsRes.ok) return prefsRes;
+
+  return {
+    ok: true,
+    data: {
+      schemaVersion: SCHEMA_VERSION,
+      subjects,
+      assignments,
+      comments,
+      preferences: prefsRes.value,
+    },
+  };
+}
+
+/**
+ * Serializes GradingBankData to pretty JSON using an explicit field whitelist so secrets
+ * such as geminiApiKey or aiConfig can never leak into exports.
+ */
+export function serializeGradingBankExport(data: GradingBankData): string {
+  return JSON.stringify(sanitizeGradingBank(data), null, 2);
+}
+
+function ensureUniqueId(baseId: string, usedIds: Set<string>): string {
+  if (!usedIds.has(baseId)) {
+    return baseId;
+  }
+  let suffix = 2;
+  while (usedIds.has(`${baseId}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${baseId}-${suffix}`;
+}
+
+function commentSignature(comment: CommentItem): string {
+  return [
+    comment.scope,
+    comment.subjectId ?? '',
+    comment.assignmentId ?? '',
+    comment.text.trim(),
+  ].join('\0');
+}
+
+/**
+ * Merges non-duplicate subjects, assignments, and comments from `incoming` into `existing`
+ * while preserving existing items, existing preferences, unique IDs, and valid foreign keys.
+ */
+export function mergeGradingBank(
+  existing: GradingBankData,
+  incoming: GradingBankData,
+): GradingBankData {
+  const base = sanitizeGradingBank(existing);
+  const subjects = [...base.subjects];
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  const subjectByName = new Map(subjects.map((s) => [s.name.trim().toLowerCase(), s.id]));
+  const subjectIdRemap = new Map<string, string>();
+
+  for (const incSub of incoming.subjects) {
+    if (subjectIds.has(incSub.id)) {
+      subjectIdRemap.set(incSub.id, incSub.id);
+      continue;
+    }
+    const existingNameMatchId = subjectByName.get(incSub.name.trim().toLowerCase());
+    if (existingNameMatchId !== undefined) {
+      subjectIdRemap.set(incSub.id, existingNameMatchId);
+      continue;
+    }
+    const cloned = cloneSubject(incSub);
+    subjects.push(cloned);
+    subjectIds.add(cloned.id);
+    subjectByName.set(cloned.name.trim().toLowerCase(), cloned.id);
+    subjectIdRemap.set(incSub.id, cloned.id);
+  }
+
+  const assignments = [...base.assignments];
+  const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+  const assignmentByKey = new Map(
+    assignments.map((a) => [`${a.subjectId}\0${a.name.trim().toLowerCase()}`, a.id]),
+  );
+  const assignmentIdRemap = new Map<string, string>();
+
+  for (const incAsn of incoming.assignments) {
+    const resolvedSubjectId = subjectIdRemap.get(incAsn.subjectId) ?? incAsn.subjectId;
+    if (!subjectIds.has(resolvedSubjectId)) {
+      continue;
+    }
+
+    const existingSameId = assignmentMap.get(incAsn.id);
+    if (existingSameId && existingSameId.subjectId === resolvedSubjectId) {
+      assignmentIdRemap.set(incAsn.id, existingSameId.id);
+      continue;
+    }
+
+    const existingNameMatchId = assignmentByKey.get(
+      `${resolvedSubjectId}\0${incAsn.name.trim().toLowerCase()}`,
+    );
+    if (existingNameMatchId !== undefined) {
+      assignmentIdRemap.set(incAsn.id, existingNameMatchId);
+      continue;
+    }
+
+    const usedAssignmentIds = new Set(assignmentMap.keys());
+    const nextId = ensureUniqueId(incAsn.id, usedAssignmentIds);
+    const cloned = cloneAssignment({ ...incAsn, id: nextId }, resolvedSubjectId);
+    assignments.push(cloned);
+    assignmentMap.set(cloned.id, cloned);
+    assignmentByKey.set(`${resolvedSubjectId}\0${cloned.name.trim().toLowerCase()}`, cloned.id);
+    assignmentIdRemap.set(incAsn.id, cloned.id);
+  }
+
+  const comments = [...base.comments];
+  const commentIds = new Set(comments.map((c) => c.id));
+  const commentSignatures = new Set(comments.map(commentSignature));
+
+  for (const incCmt of incoming.comments) {
+    if (commentIds.has(incCmt.id)) {
+      continue;
+    }
+
+    const resolvedSubjectId =
+      incCmt.scope === 'global'
+        ? undefined
+        : incCmt.subjectId !== undefined
+          ? (subjectIdRemap.get(incCmt.subjectId) ?? incCmt.subjectId)
+          : undefined;
+    const resolvedAssignmentId =
+      incCmt.scope === 'assignment' && incCmt.assignmentId !== undefined
+        ? (assignmentIdRemap.get(incCmt.assignmentId) ?? incCmt.assignmentId)
+        : undefined;
+
+    if (incCmt.scope === 'subject') {
+      if (!resolvedSubjectId || !subjectIds.has(resolvedSubjectId)) {
+        continue;
+      }
+    } else if (incCmt.scope === 'assignment') {
+      if (!resolvedSubjectId || !subjectIds.has(resolvedSubjectId) || !resolvedAssignmentId) {
+        continue;
+      }
+      const targetAssignment = assignmentMap.get(resolvedAssignmentId);
+      if (!targetAssignment || targetAssignment.subjectId !== resolvedSubjectId) {
+        continue;
+      }
+    }
+
+    const cloned = cloneComment(incCmt, resolvedSubjectId, resolvedAssignmentId);
+    const sig = commentSignature(cloned);
+    if (commentSignatures.has(sig)) {
+      continue;
+    }
+
+    comments.push(cloned);
+    commentIds.add(cloned.id);
+    commentSignatures.add(sig);
+  }
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    subjects,
+    assignments,
+    comments,
+    preferences: clonePreferences(base.preferences, subjectIds, assignmentMap),
+  };
+}
+
+/**
+ * Deletes a subject along with all its assignments, scoped comments, and stale selection prefs.
+ */
+export function deleteSubjectCascade(
+  data: GradingBankData,
+  subjectId: string,
+): GradingBankData {
+  const deletedAssignmentIds = new Set(
+    data.assignments.filter((a) => a.subjectId === subjectId).map((a) => a.id),
+  );
+
+  const subjects = data.subjects.filter((s) => s.id !== subjectId).map(cloneSubject);
+  const assignments = data.assignments
+    .filter((a) => a.subjectId !== subjectId)
+    .map((a) => cloneAssignment(a));
+  const comments = data.comments
+    .filter((c) => {
+      if (c.scope === 'global') return true;
+      if (c.subjectId === subjectId) return false;
+      if (c.scope === 'assignment' && c.assignmentId && deletedAssignmentIds.has(c.assignmentId)) {
+        return false;
+      }
+      return true;
+    })
+    .map((c) => cloneComment(c));
+
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    subjects,
+    assignments,
+    comments,
+    preferences: clonePreferences(data.preferences, subjectIds, assignmentMap),
+  };
+}
+
+/**
+ * Deletes an assignment along with all assignment-scoped comments and stale assignment selection.
+ */
+export function deleteAssignmentCascade(
+  data: GradingBankData,
+  assignmentId: string,
+): GradingBankData {
+  const subjects = data.subjects.map(cloneSubject);
+  const assignments = data.assignments
+    .filter((a) => a.id !== assignmentId)
+    .map((a) => cloneAssignment(a));
+  const comments = data.comments
+    .filter((c) => !(c.scope === 'assignment' && c.assignmentId === assignmentId))
+    .map((c) => cloneComment(c));
+
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    subjects,
+    assignments,
+    comments,
+    preferences: clonePreferences(data.preferences, subjectIds, assignmentMap),
+  };
+}
