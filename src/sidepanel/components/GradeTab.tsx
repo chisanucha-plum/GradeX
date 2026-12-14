@@ -333,25 +333,30 @@ export function GradeTab({
   const contextKey = `${activeSubject?.id ?? ''}::${activeAssignment?.id ?? ''}`;
   const prevContextKeyRef = useRef(contextKey);
 
-  const resetStudentState = () => {
+  const advanceEpochAndResetTransientState = () => {
     requestEpochRef.current += 1;
+    setIsCapturing(false);
+    setIsEvaluating(false);
+    setIsApplying(false);
+    setAiResult(null);
+    setAiError(null);
+    setActionNotice(null);
+    setHasManualMaxScore(false);
+    setManualMaxScoreValue(null);
+    setMaxScoreDraft(null);
+  };
+
+  const resetStudentState = () => {
+    advanceEpochAndResetTransientState();
     setSelectedCommentIds([]);
     setAiSuggestedIds(new Set());
     setManualScoreOverride(null);
     setScoreDraft(null);
-    setHasManualMaxScore(false);
-    setManualMaxScoreValue(null);
-    setMaxScoreDraft(null);
     setExtraNote('');
     setIsPreviewCustom(false);
     setCustomPreviewText('');
     setAttachments([]);
-    setIsCapturing(false);
-    setIsEvaluating(false);
-    setAiResult(null);
-    setAiError(null);
     setAttachmentError(null);
-    setActionNotice(null);
   };
 
   useEffect(() => {
@@ -364,15 +369,7 @@ export function GradeTab({
   useEffect(() => {
     if (contextKey !== prevContextKeyRef.current) {
       prevContextKeyRef.current = contextKey;
-      requestEpochRef.current += 1;
-      setIsEvaluating(false);
-      setIsCapturing(false);
-      setAiResult(null);
-      setAiError(null);
-      setActionNotice(null);
-      setHasManualMaxScore(false);
-      setManualMaxScoreValue(null);
-      setMaxScoreDraft(null);
+      advanceEpochAndResetTransientState();
       setSelectedCommentIds((prev) => prev.filter((id) => activeCommentsById.has(id)));
       setAiSuggestedIds((prev) => {
         const next = new Set<string>();

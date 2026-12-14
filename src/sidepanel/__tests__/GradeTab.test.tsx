@@ -567,4 +567,111 @@ describe('GradeTab', () => {
       '',
     );
   });
+
+  it('re-enables กรอกลง Classroom and ignores stale notice when resetSignal, ล้างค่า, or context switch happens mid-apply', async () => {
+    const user = userEvent.setup();
+    let resolveFirstApply!: (value: ApplyOutcome) => void;
+    let rejectSecondApply!: (reason?: unknown) => void;
+    let resolveThirdApply!: (value: ApplyOutcome) => void;
+
+    const onApplyToClassroom = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<ApplyOutcome>((resolve) => {
+            resolveFirstApply = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ApplyOutcome>((_, reject) => {
+            rejectSecondApply = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ApplyOutcome>((resolve) => {
+            resolveThirdApply = resolve;
+          }),
+      );
+
+    const props = makeProps({ onApplyToClassroom });
+    const { rerender } = render(<GradeTab {...props} />);
+
+    // 1. In-flight apply interrupted by resetSignal increment
+    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
+    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+
+    rerender(
+      <GradeTab
+        {...props}
+        resetSignal={1}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-2' })}
+      />,
+    );
+
+    const applyButtonAfterReset = screen.getByRole('button', { name: 'กรอกลง Classroom' });
+    expect(applyButtonAfterReset).toBeEnabled();
+
+    await act(async () => {
+      resolveFirstApply({
+        result: {
+          gradeFilled: true,
+          commentFilled: true,
+          gradeSkipped: false,
+          commentSkipped: false,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice: 'ผลลัพธ์นักเรียนคนก่อนหน้า',
+        tone: 'success',
+      });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
+
+    // 2. In-flight apply interrupted by manual ล้างค่า
+    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
+    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
+    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeEnabled();
+
+    await act(async () => {
+      rejectSecondApply(new Error('stale apply error'));
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
+
+    // 3. In-flight apply interrupted by switching assignment (contextKey change)
+    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
+    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+
+    const bankWithoutAssignment: GradingBankData = {
+      ...props.bank,
+      preferences: {
+        ...props.bank.preferences,
+        lastSelectedAssignmentId: undefined,
+      },
+    };
+    rerender(<GradeTab {...props} resetSignal={1} bank={bankWithoutAssignment} />);
+    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeEnabled();
+
+    await act(async () => {
+      resolveThirdApply({
+        result: {
+          gradeFilled: true,
+          commentFilled: true,
+          gradeSkipped: false,
+          commentSkipped: false,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice: 'ผลลัพธ์ใบงานเก่า',
+        tone: 'success',
+      });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
+  });
 });
