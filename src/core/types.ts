@@ -1,0 +1,139 @@
+/**
+ * Core domain, persistence, AI, Classroom DOM, and runtime messaging types.
+ */
+
+export const SCHEMA_VERSION = 1 as const;
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const DEFAULT_LOCAL_BASE_URL = 'http://localhost:11434';
+
+export type ScoreMode = 'deduct' | 'add' | 'set' | 'none';
+export type ScoringBase = 'max' | 'zero';
+export type CommentScope = 'global' | 'subject' | 'assignment';
+export type CommentSeparator = 'newline' | 'bullet' | 'comma';
+export type CommentFillMode = 'append' | 'replace';
+
+export interface CommentItem {
+  id: string;
+  text: string;
+  scope: CommentScope;
+  /** Required when scope is 'subject' or 'assignment'. */
+  subjectId?: string;
+  /** Required when scope is 'assignment'. */
+  assignmentId?: string;
+  scoreMode: ScoreMode;
+  /** Non-negative score magnitude; ignored when scoreMode is 'none'. */
+  scoreValue: number;
+  order: number;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  defaultMaxScore: number;
+  defaultScoringBase: ScoringBase;
+  rubricContext?: string;
+  order: number;
+}
+
+export interface Assignment {
+  id: string;
+  subjectId: string;
+  name: string;
+  maxScore?: number;
+  scoringBase?: ScoringBase;
+  rubricContext?: string;
+  order: number;
+}
+
+export interface AppPreferences {
+  separator: CommentSeparator;
+  commentFillMode: CommentFillMode;
+  autoResetOnStudentChange: boolean;
+  autoDetectMaxScore: boolean;
+  quickScores: number[];
+  lastSelectedSubjectId?: string;
+  lastSelectedAssignmentId?: string;
+  aiPanelExpanded?: boolean;
+}
+
+export interface GradingBankData {
+  schemaVersion: typeof SCHEMA_VERSION;
+  subjects: Subject[];
+  assignments: Assignment[];
+  comments: CommentItem[];
+  preferences: AppPreferences;
+}
+
+export type AiProviderType = 'gemini' | 'local';
+export type LocalApiFormat = 'openai' | 'ollama';
+
+export interface AiConfig {
+  provider: AiProviderType;
+  geminiApiKey: string;
+  geminiModel: string;
+  localBaseUrl: string;
+  localApiFormat: LocalApiFormat;
+  localModel: string;
+}
+
+export interface EvaluationAttachment {
+  id: string;
+  name: string;
+  kind: 'image' | 'text' | 'document';
+  mimeType: string;
+  sizeBytes: number;
+  /** Base64 payload without data-URL prefix for image and document (PDF) attachments. */
+  base64Data?: string;
+  /** UTF-8 decoded source text for code/text attachments. */
+  textContent?: string;
+}
+
+export interface AiEvaluationResult {
+  selectedCommentIds: string[];
+  summary: string;
+  suggestedExtraNote?: string;
+}
+
+export type AiConnectionTestResult =
+  | { ok: true; latencyMs: number; message?: string }
+  | { ok: false; error: string };
+
+export interface ClassroomStatus {
+  onClassroom: boolean;
+  canFillGrade: boolean;
+  canFillComment: boolean;
+  detectedMaxScore: number | null;
+  studentKey: string | null;
+  needsRefresh?: boolean;
+}
+
+export interface FillClassroomPayload {
+  score: number | null;
+  commentText: string;
+  commentFillMode: CommentFillMode;
+}
+
+export interface FillResult {
+  gradeFilled: boolean;
+  commentFilled: boolean;
+  gradeSkipped: boolean;
+  commentSkipped: boolean;
+  detectedMaxScore: number | null;
+  reason?: string;
+  needsRefresh?: boolean;
+}
+
+export type CaptureTabResult =
+  | { ok: true; dataUrl: string; mimeType: string }
+  | { ok: false; error: string };
+
+export type RuntimeRequest =
+  | { type: 'CAPTURE_ACTIVE_TAB' }
+  | { type: 'GET_CLASSROOM_STATUS' }
+  | { type: 'PING_STATUS' }
+  | { type: 'FILL_CLASSROOM'; payload: FillClassroomPayload };
+
+export type RuntimeEvent = {
+  type: 'CLASSROOM_STATE_UPDATED';
+  status: ClassroomStatus;
+};

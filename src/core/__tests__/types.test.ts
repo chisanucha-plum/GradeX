@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_LOCAL_BASE_URL,
+  SCHEMA_VERSION,
+  type AiConfig,
+  type AiConnectionTestResult,
+  type AiEvaluationResult,
+  type CaptureTabResult,
+  type ClassroomStatus,
+  type EvaluationAttachment,
+  type FillClassroomPayload,
+  type FillResult,
+  type GradingBankData,
+  type RuntimeEvent,
+  type RuntimeRequest,
+} from '../types';
+
+describe('core types constants', () => {
+  it('pins schema version and default AI endpoints from spec', () => {
+    expect(SCHEMA_VERSION).toBe(1);
+    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-4-hydrogen');
+    expect(DEFAULT_LOCAL_BASE_URL).toBe('http://localhost:11434');
+  });
+
+  it('supports core domain, AI, Classroom DOM, and runtime protocol shapes', () => {
+    const bank: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        {
+          id: 'sub-1',
+          name: 'Python พื้นฐาน',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        {
+          id: 'asn-1',
+          subjectId: 'sub-1',
+          name: 'Lab 1',
+          order: 0,
+        },
+      ],
+      comments: [
+        {
+          id: 'cmt-1',
+          text: 'ส่งงานไม่ครบ',
+          scope: 'global',
+          scoreMode: 'deduct',
+          scoreValue: 2,
+          order: 0,
+        },
+      ],
+      preferences: {
+        separator: 'bullet',
+        commentFillMode: 'append',
+        autoResetOnStudentChange: true,
+        autoDetectMaxScore: true,
+        quickScores: [10, 8, 5, 0],
+        aiPanelExpanded: false,
+      },
+    };
+
+    const aiConfig: AiConfig = {
+      provider: 'gemini',
+      geminiApiKey: '',
+      geminiModel: DEFAULT_GEMINI_MODEL,
+      localBaseUrl: DEFAULT_LOCAL_BASE_URL,
+      localApiFormat: 'openai',
+      localModel: 'qwen2.5vl',
+    };
+
+    const status: ClassroomStatus = {
+      onClassroom: true,
+      canFillGrade: true,
+      canFillComment: true,
+      detectedMaxScore: 10,
+      studentKey: 'student-1',
+      needsRefresh: false,
+    };
+
+    const fillPayload: FillClassroomPayload = {
+      score: 8,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'append',
+    };
+
+    const fillResult: FillResult = {
+      gradeFilled: true,
+      commentFilled: true,
+      gradeSkipped: false,
+      commentSkipped: false,
+      detectedMaxScore: 10,
+      needsRefresh: false,
+    };
+
+    const captureOk: CaptureTabResult = {
+      ok: true,
+      dataUrl: 'data:image/png;base64,AAAA',
+      mimeType: 'image/png',
+    };
+
+    const attachment: EvaluationAttachment = {
+      id: 'att-1',
+      name: 'main.py',
+      kind: 'text',
+      mimeType: 'text/x-python',
+      sizeBytes: 42,
+      textContent: 'print("hello")',
+    };
+
+    const evalResult: AiEvaluationResult = {
+      selectedCommentIds: ['cmt-1'],
+      summary: 'พบจุดที่ต้องแก้ไข',
+      suggestedExtraNote: 'ตรวจสอบขอบเขต loop',
+    };
+
+    const testResult: AiConnectionTestResult = {
+      ok: true,
+      latencyMs: 120,
+    };
+
+    const req: RuntimeRequest = { type: 'FILL_CLASSROOM', payload: fillPayload };
+    const evt: RuntimeEvent = { type: 'CLASSROOM_STATE_UPDATED', status };
+
+    expect(bank.schemaVersion).toBe(1);
+    expect(aiConfig.geminiModel).toBe('gemini-4-hydrogen');
+    expect(status.needsRefresh).toBe(false);
+    expect(fillResult.gradeFilled).toBe(true);
+    expect(captureOk.ok).toBe(true);
+    expect(attachment.kind).toBe('text');
+    expect(evalResult.selectedCommentIds).toEqual(['cmt-1']);
+    expect(testResult.ok).toBe(true);
+    expect(req.type).toBe('FILL_CLASSROOM');
+    expect(evt.type).toBe('CLASSROOM_STATE_UPDATED');
+  });
+});
