@@ -35,8 +35,38 @@ function setNativeControlValue(
   dispatchInputAndChange(el, nextValue);
 }
 
+function tryExecCommandInsert(el: HTMLElement, nextValue: string): boolean {
+  const doc = el.ownerDocument;
+  const win = doc?.defaultView;
+  if (!doc || typeof doc.execCommand !== 'function') {
+    return false;
+  }
+  try {
+    el.focus();
+    const sel = win?.getSelection?.();
+    if (sel) {
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    const ok = doc.execCommand('insertText', false, nextValue);
+    if (ok && readCommentText(el) === nextValue.trim()) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function setContentEditableText(el: HTMLElement, nextValue: string): void {
   el.focus();
+  if (tryExecCommandInsert(el, nextValue)) {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+
   const hasNativeInnerText =
     typeof HTMLElement !== 'undefined' && 'innerText' in HTMLElement.prototype;
   if (hasNativeInnerText) {

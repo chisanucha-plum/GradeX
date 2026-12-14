@@ -34,6 +34,41 @@ const CLASS_COMMENT_EXCLUSION_TERMS = [
 const ALLOWED_GRADE_INPUT_TYPES = new Set(['', 'text', 'number', 'tel']);
 const DENOMINATOR_REGEX = /(?:^|[^\d/])\/\s*(\d+(?:\.\d+)?)(?=\s|$|[^\d./])/;
 
+function getAriaReferencedText(el: Element, attr: 'aria-labelledby' | 'aria-describedby'): string {
+  const raw = el.getAttribute(attr);
+  if (!raw || !raw.trim()) return '';
+  const doc = el.ownerDocument;
+  if (!doc) return '';
+  return raw
+    .trim()
+    .split(/\s+/)
+    .map((id) => doc.getElementById(id)?.textContent?.trim() ?? '')
+    .filter(Boolean)
+    .join(' ');
+}
+
+function getAssociatedLabelText(el: Element): string {
+  const parts: string[] = [];
+  const doc = el.ownerDocument;
+  const id = el.getAttribute('id');
+  if (doc && id) {
+    const labels = Array.from(doc.querySelectorAll('label[for]'));
+    for (const label of labels) {
+      if (label.getAttribute('for') === id && label.textContent?.trim()) {
+        parts.push(label.textContent.trim());
+      }
+    }
+  }
+  const wrappingLabel = el.closest('label');
+  if (wrappingLabel && wrappingLabel !== el) {
+    const labelCloneText = wrappingLabel.textContent?.trim();
+    if (labelCloneText) {
+      parts.push(labelCloneText);
+    }
+  }
+  return parts.join(' ');
+}
+
 function getDescriptorText(el: Element): string {
   return [
     el.getAttribute('aria-label'),
@@ -42,6 +77,9 @@ function getDescriptorText(el: Element): string {
     el.getAttribute('aria-placeholder'),
     el.getAttribute('title'),
     el.getAttribute('name'),
+    getAriaReferencedText(el, 'aria-labelledby'),
+    getAriaReferencedText(el, 'aria-describedby'),
+    getAssociatedLabelText(el),
   ]
     .filter((v): v is string => Boolean(v && v.trim()))
     .join(' ')
@@ -64,6 +102,9 @@ function isExcludedGradeInput(input: HTMLInputElement): boolean {
     return true;
   }
   const descriptor = getDescriptorText(input);
+  if (includesAnyTerm(descriptor, PRIVATE_COMMENT_TERMS)) {
+    return true;
+  }
   const isStandaloneMaxLabel = [
     input.getAttribute('aria-label'),
     input.getAttribute('placeholder'),
@@ -201,6 +242,45 @@ export function findGradeInput(doc: Document): HTMLInputElement | null {
   return proximityMatch ?? null;
 }
 
+function collectNearbyShortLabels(
+  el: Element,
+  stopAtElement: Element | null,
+  maxDepth = 5,
+): string[] {
+  const doc = el.ownerDocument;
+  const labels: string[] = [];
+  let cur: Element | null = el.parentElement;
+
+  for (let depth = 0; depth < maxDepth && cur && cur !== doc?.body && cur !== doc?.documentElement; depth++) {
+    if (stopAtElement && cur.contains(stopAtElement)) {
+      break;
+    }
+
+    const candidates = Array.from(
+      cur.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"], label, span, div, p'),
+    );
+    const layerParts: string[] = [];
+    for (const node of candidates) {
+      if (node === el || el.contains(node) || node.contains(el)) {
+        continue;
+      }
+      if (node.querySelector('input, textarea, [contenteditable]')) {
+        continue;
+      }
+      const text = node.textContent?.trim();
+      if (text && text.length <= 80) {
+        layerParts.push(text.toLowerCase());
+      }
+    }
+    if (layerParts.length > 0) {
+      labels.push(layerParts.join(' '));
+    }
+    cur = cur.parentElement;
+  }
+
+  return labels;
+}
+
 function getContainerHeadingText(el: Element): string {
   const section = el.closest('section, [role="region"], article, fieldset') ?? el.parentElement;
   if (!section) return '';
@@ -213,11 +293,24 @@ function getContainerHeadingText(el: Element): string {
     .toLowerCase();
 }
 
-function isExcludedClassComment(el: Element): boolean {
+function isExcludedClassComment(el: Element, gradeInput: HTMLInputElement | null): boolean {
   const descriptor = getDescriptorText(el);
   if (includesAnyTerm(descriptor, CLASS_COMMENT_EXCLUSION_TERMS)) {
     return true;
   }
+
+  const nearbyLayers = collectNearbyShortLabels(el, gradeInput, 4);
+  for (const layerText of nearbyLayers) {
+    const hasPrivate = includesAnyTerm(layerText, PRIVATE_COMMENT_TERMS);
+    const hasClass = includesAnyTerm(layerText, CLASS_COMMENT_EXCLUSION_TERMS);
+    if (hasPrivate) {
+      return false;
+    }
+    if (hasClass) {
+      return true;
+    }
+  }
+
   const headingText = getContainerHeadingText(el);
   if (
     includesAnyTerm(headingText, CLASS_COMMENT_EXCLUSION_TERMS) &&
@@ -228,16 +321,41 @@ function isExcludedClassComment(el: Element): boolean {
   return false;
 }
 
+function isEditableCommentCandidate(el: Element): boolean {
+  if (el.tagName === 'TEXTAREA') {
+    return true;
+  }
+  if (el.tagName === 'INPUT') {
+    const type = (el.getAttribute('type') ?? '').trim().toLowerCase();
+    return type === '' || type === 'text';
+  }
+  const ce = el.getAttribute('contenteditable');
+  if (ce !== null && ce.trim().toLowerCase() !== 'false') {
+    return true;
+  }
+  return el.getAttribute('role')?.trim().toLowerCase() === 'textbox';
+}
+
 /**
- * Finds the Private Comment input (`<textarea>` or `[contenteditable="true"]`) in Thai or English UI.
+ * Finds the Private Comment input (`<textarea>`, `[contenteditable]`, `[role="textbox"]`, or `<input>`)
+ * in Thai or English Google Classroom UI (classic and Material 3).
  */
 export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HTMLElement | null {
+  const gradeInput = findGradeInput(doc);
   const rawCandidates = Array.from(
-    doc.querySelectorAll('textarea, [contenteditable="true"]'),
+    doc.querySelectorAll(
+      'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], input[type="text"], input:not([type])',
+    ),
   ) as Array<HTMLTextAreaElement | HTMLElement>;
 
   const candidates = rawCandidates.filter(
-    (el) => isElementVisible(el) && !isExcludedClassComment(el),
+    (el) =>
+      el !== gradeInput &&
+      isEditableCommentCandidate(el) &&
+      isElementVisible(el) &&
+      el.getAttribute('role')?.toLowerCase() !== 'searchbox' &&
+      el.closest('[role="search"], form[role="search"]') === null &&
+      !isExcludedClassComment(el, gradeInput),
   );
 
   const labelMatches = candidates.filter((el) =>
@@ -247,37 +365,31 @@ export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HT
   if (labelMatches.length > 0) {
     return (
       labelMatches.find(
-        (el) => el.tagName === 'TEXTAREA' || el.getAttribute('role') === 'textbox',
+        (el) =>
+          el.tagName === 'TEXTAREA' ||
+          el.getAttribute('role') === 'textbox' ||
+          el.hasAttribute('contenteditable'),
       ) ?? labelMatches[0]
     );
   }
 
-  const sectionMatch = candidates.find((el) => {
-    const isTextbox = el.tagName === 'TEXTAREA' || el.getAttribute('role') === 'textbox';
-    if (!isTextbox) return false;
-
-    const headingText = getContainerHeadingText(el);
-    if (includesAnyTerm(headingText, PRIVATE_COMMENT_TERMS)) {
+  const nearbyMatch = candidates.find((el) => {
+    const nearbyLayers = collectNearbyShortLabels(el, gradeInput, 5);
+    if (nearbyLayers.some((layer) => includesAnyTerm(layer, PRIVATE_COMMENT_TERMS))) {
       return true;
     }
 
-    let cur: Element | null = el.parentElement;
-    for (let depth = 0; depth < 3 && cur && cur !== doc.body; depth++) {
-      const curText = Array.from(
-        cur.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > [role="heading"], :scope > label'),
-      )
-        .map((n) => n.textContent ?? '')
-        .join(' ')
-        .toLowerCase();
-      if (includesAnyTerm(curText, PRIVATE_COMMENT_TERMS)) {
-        return true;
-      }
-      cur = cur.parentElement;
-    }
-    return false;
+    const isTextbox =
+      el.tagName === 'TEXTAREA' ||
+      el.getAttribute('role') === 'textbox' ||
+      el.hasAttribute('contenteditable');
+    if (!isTextbox) return false;
+
+    const headingText = getContainerHeadingText(el);
+    return includesAnyTerm(headingText, PRIVATE_COMMENT_TERMS);
   });
 
-  return sectionMatch ?? null;
+  return nearbyMatch ?? null;
 }
 
 function detectStudentName(doc: Document): string {

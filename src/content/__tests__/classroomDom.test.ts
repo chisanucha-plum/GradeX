@@ -518,3 +518,150 @@ describe('Content script controller (index.ts)', () => {
     controller.cleanup();
   });
 });
+
+describe('Material 3 Google Classroom Private comments layouts', () => {
+  it('matches contenteditable="plaintext-only" wired via aria-labelledby', () => {
+    const doc = createDoc(`
+      <aside>
+        <div class="grade-card">
+          <div>Grade</div>
+          <label for="grade-in">Enter grade</label>
+          <input id="grade-in" type="text" /><span>/5</span>
+        </div>
+        <div class="pc-card">
+          <div>Private comments</div>
+          <span id="pc-lbl">Add private comment...</span>
+          <div id="pc-box" contenteditable="plaintext-only" role="textbox" aria-labelledby="pc-lbl"></div>
+          <button id="post-btn" type="button" disabled>Post</button>
+        </div>
+      </aside>
+    `);
+
+    const postSpy = vi.fn();
+    doc.getElementById('post-btn')!.addEventListener('click', postSpy);
+
+    expect(findGradeInput(doc)?.id).toBe('grade-in');
+    expect(findPrivateCommentInput(doc)?.id).toBe('pc-box');
+
+    const result = fillClassroomFields(doc, {
+      score: 3,
+      commentText: 'ยังไม่มี else',
+      commentFillMode: 'append',
+    });
+
+    expect(result.gradeFilled).toBe(true);
+    expect(result.commentFilled).toBe(true);
+    expect(result.detectedMaxScore).toBe(5);
+    expect((doc.getElementById('grade-in') as HTMLInputElement).value).toBe('3');
+    expect(doc.getElementById('pc-box')!.textContent).toBe('ยังไม่มี else');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('matches contenteditable="" with sibling placeholder div inside plain <div>Private comments</div> card', () => {
+    const doc = createDoc(`
+      <div class="sidebar">
+        <div class="card">
+          <div>Grade</div>
+          <input id="grade-in" type="text" aria-label="Enter grade" />
+          <span>/5</span>
+        </div>
+        <div class="card">
+          <div class="card-title">Private comments</div>
+          <div class="pill-wrapper">
+            <span class="floating-placeholder">Add private comment...</span>
+            <div id="pc-editor" contenteditable="" role="textbox"></div>
+          </div>
+          <button id="post-btn" type="button">Post</button>
+        </div>
+      </div>
+    `);
+
+    expect(findGradeInput(doc)?.id).toBe('grade-in');
+    expect(findPrivateCommentInput(doc)?.id).toBe('pc-editor');
+
+    const result = fillClassroomFields(doc, {
+      score: 3,
+      commentText: 'ยังไม่มี else',
+      commentFillMode: 'append',
+    });
+    expect(result.gradeFilled).toBe(true);
+    expect(result.commentFilled).toBe(true);
+    expect(doc.getElementById('pc-editor')!.textContent).toBe('ยังไม่มี else');
+  });
+
+  it('matches bare <textarea> under plain <div>Private comments</div> without aria-label and ignores class comment', () => {
+    const doc = createDoc(`
+      <div class="sidebar">
+        <div class="class-card">
+          <div>Class comments</div>
+          <textarea id="class-comment"></textarea>
+        </div>
+        <div class="grade-card">
+          <div>Grade</div>
+          <input id="grade-in" type="text" aria-label="Enter grade" />
+          <span>/5</span>
+        </div>
+        <div class="private-card">
+          <div>Private comments</div>
+          <div class="input-pill">
+            <div>Add private comment...</div>
+            <textarea id="private-ta"></textarea>
+          </div>
+          <button type="button">Post</button>
+        </div>
+      </div>
+    `);
+
+    expect(findGradeInput(doc)?.id).toBe('grade-in');
+    expect(findPrivateCommentInput(doc)?.id).toBe('private-ta');
+  });
+
+  it('matches single-line <input type="text"> private comment without confusing it with grade input', () => {
+    const doc = createDoc(`
+      <div class="sidebar">
+        <div class="grade-card">
+          <div>Grade</div>
+          <input id="grade-in" type="text" aria-label="Enter grade" />
+          <span>/5</span>
+        </div>
+        <div class="private-card">
+          <div>Private comments</div>
+          <input id="private-input" type="text" placeholder="Add private comment..." />
+        </div>
+      </div>
+    `);
+
+    expect(findGradeInput(doc)?.id).toBe('grade-in');
+    expect(findPrivateCommentInput(doc)?.id).toBe('private-input');
+
+    const result = fillClassroomFields(doc, {
+      score: 4,
+      commentText: 'อธิบาย f',
+      commentFillMode: 'replace',
+    });
+    expect(result.gradeFilled).toBe(true);
+    expect(result.commentFilled).toBe(true);
+    expect((doc.getElementById('grade-in') as HTMLInputElement).value).toBe('4');
+    expect((doc.getElementById('private-input') as HTMLInputElement).value).toBe('อธิบาย f');
+  });
+
+  it('matches <div role="textbox"> under Thai plain <div>ความคิดเห็นส่วนตัว</div> while excluding class comment', () => {
+    const doc = createDoc(`
+      <div class="sidebar">
+        <div class="class-card">
+          <div>ความคิดเห็นในชั้นเรียน</div>
+          <div id="class-box" role="textbox" contenteditable="plaintext-only"></div>
+        </div>
+        <div class="private-card">
+          <div>ความคิดเห็นส่วนตัว</div>
+          <div class="pill">
+            <span>เพิ่มความคิดเห็นส่วนตัว...</span>
+            <div id="thai-private-box" role="textbox" contenteditable="plaintext-only"></div>
+          </div>
+        </div>
+      </div>
+    `);
+
+    expect(findPrivateCommentInput(doc)?.id).toBe('thai-private-box');
+  });
+});
