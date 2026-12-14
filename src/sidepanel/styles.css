@@ -861,6 +861,17 @@ textarea:focus-visible,
   border: 0;
 }
 
+.tab-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
 /* App Loading & Manage Tab Layout */
 .app-loading {
   padding: 24px 16px;

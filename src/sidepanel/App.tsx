@@ -112,6 +112,8 @@ export function App({
 
   const prevStudentKeyRef = useRef<string | null>(null);
   const hasLiveEventRef = useRef<boolean>(false);
+  const bankSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const aiSaveChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let mounted = true;
@@ -176,84 +178,106 @@ export function App({
     };
   }, [storage, bridge]);
 
-  const persistBank = async (nextBank: GradingBankData): Promise<void> => {
-    bankRef.current = nextBank;
-    autoResetRef.current = nextBank.preferences.autoResetOnStudentChange;
-    setBank(nextBank);
-    await storage.saveGradingBank(nextBank);
+  const enqueueBankUpdate = (
+    transform: (current: GradingBankData) => GradingBankData,
+  ): Promise<GradingBankData> => {
+    const run = bankSaveChainRef.current.then(async () => {
+      const current = bankRef.current ?? createSeedGradingBank();
+      const nextBank = transform(current);
+      await storage.saveGradingBank(nextBank);
+      bankRef.current = nextBank;
+      autoResetRef.current = nextBank.preferences.autoResetOnStudentChange;
+      setBank(nextBank);
+      return nextBank;
+    });
+    bankSaveChainRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   };
 
-  const persistAiConfig = async (nextConfig: AiConfig): Promise<void> => {
-    aiConfigRef.current = nextConfig;
-    setAiConfig(nextConfig);
-    await storage.saveAiConfig(nextConfig);
+  const persistBank = async (nextBank: GradingBankData): Promise<void> => {
+    await enqueueBankUpdate(() => nextBank);
+  };
+
+  const persistAiConfig = (nextConfig: AiConfig): Promise<void> => {
+    const run = aiSaveChainRef.current.then(async () => {
+      await storage.saveAiConfig(nextConfig);
+      aiConfigRef.current = nextConfig;
+      setAiConfig(nextConfig);
+    });
+    aiSaveChainRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   };
 
   const handleSelectSubject = (subjectId: string) => {
-    const current = bankRef.current;
-    if (!current) return;
-    void persistBank({
+    if (!bankRef.current) return;
+    void enqueueBankUpdate((current) => ({
       ...current,
       preferences: {
         ...current.preferences,
         lastSelectedSubjectId: subjectId,
         lastSelectedAssignmentId: undefined,
       },
-    });
+    })).catch(() => {});
   };
 
   const handleSelectAssignment = (assignmentId: string | undefined) => {
-    const current = bankRef.current;
-    if (!current) return;
-    void persistBank({
+    if (!bankRef.current) return;
+    void enqueueBankUpdate((current) => ({
       ...current,
       preferences: {
         ...current.preferences,
         lastSelectedAssignmentId: assignmentId,
       },
-    });
+    })).catch(() => {});
   };
 
   const handleToggleAiExpanded = (expanded: boolean) => {
-    const current = bankRef.current;
-    if (!current) return;
-    void persistBank({
+    if (!bankRef.current) return;
+    void enqueueBankUpdate((current) => ({
       ...current,
       preferences: {
         ...current.preferences,
         aiPanelExpanded: expanded,
       },
-    });
+    })).catch(() => {});
   };
 
   const handleQuickAddComment = async (input: QuickAddCommentInput): Promise<CommentItem> => {
-    const current = bankRef.current ?? createSeedGradingBank();
-    const subjectId = input.scope === 'global' ? undefined : input.subjectId;
-    const assignmentId = input.scope === 'assignment' ? input.assignmentId : undefined;
+    let created!: CommentItem;
+    await enqueueBankUpdate((current) => {
+      const subjectId = input.scope === 'global' ? undefined : input.subjectId;
+      const assignmentId = input.scope === 'assignment' ? input.assignmentId : undefined;
 
-    const sameBucket = current.comments.filter((c) => {
-      if (c.scope !== input.scope) return false;
-      if (input.scope === 'global') return true;
-      if (input.scope === 'subject') return c.subjectId === subjectId;
-      return c.subjectId === subjectId && c.assignmentId === assignmentId;
-    });
-    const nextOrder =
-      sameBucket.length > 0 ? Math.max(...sameBucket.map((c) => c.order)) + 1 : 0;
+      const sameBucket = current.comments.filter((c) => {
+        if (c.scope !== input.scope) return false;
+        if (input.scope === 'global') return true;
+        if (input.scope === 'subject') return c.subjectId === subjectId;
+        return c.subjectId === subjectId && c.assignmentId === assignmentId;
+      });
+      const nextOrder =
+        sameBucket.length > 0 ? Math.max(...sameBucket.map((c) => c.order)) + 1 : 0;
 
-    const created: CommentItem = {
-      id: createQuickCommentId(current.comments),
-      text: input.text,
-      scope: input.scope,
-      ...(subjectId !== undefined ? { subjectId } : {}),
-      ...(assignmentId !== undefined ? { assignmentId } : {}),
-      scoreMode: input.scoreMode,
-      scoreValue: input.scoreMode === 'none' ? 0 : input.scoreValue,
-      order: nextOrder,
-    };
+      created = {
+        id: createQuickCommentId(current.comments),
+        text: input.text,
+        scope: input.scope,
+        ...(subjectId !== undefined ? { subjectId } : {}),
+        ...(assignmentId !== undefined ? { assignmentId } : {}),
+        scoreMode: input.scoreMode,
+        scoreValue: input.scoreMode === 'none' ? 0 : input.scoreValue,
+        order: nextOrder,
+      };
 
-    await persistBank({
-      ...current,
-      comments: [...current.comments, created],
+      return {
+        ...current,
+        comments: [...current.comments, created],
+      };
     });
     return created;
   };
@@ -307,38 +331,43 @@ export function App({
         <div className="app-loading" role="status">
           กำลังโหลดข้อมูล...
         </div>
-      ) : activeTab === 'grade' ? (
-        <GradeTab
-          bank={bank}
-          aiConfig={aiConfig}
-          classroomStatus={classroomStatus}
-          resetSignal={resetSignal}
-          onSelectSubject={handleSelectSubject}
-          onSelectAssignment={handleSelectAssignment}
-          onToggleAiExpanded={handleToggleAiExpanded}
-          onQuickAddComment={handleQuickAddComment}
-          onApplyToClassroom={(payload) => bridge.applyToClassroomWithFallback(payload)}
-          onCopyText={handleCopyText}
-          onCaptureTab={() => bridge.captureActiveTabScreenshot()}
-          onEvaluateAi={(args) =>
-            evaluateAi({
-              config: aiConfigRef.current,
-              ...args,
-            })
-          }
-          onOpenAiSettings={handleOpenAiSettings}
-        />
       ) : (
-        <ManageTab
-          bank={bank}
-          aiConfig={aiConfig}
-          subView={manageSubView}
-          onSubViewChange={setManageSubView}
-          onUpdateBank={persistBank}
-          onUpdateAiConfig={persistAiConfig}
-          onTestAiConnection={testConnection}
-          onDownloadJson={downloadJson}
-        />
+        <>
+          <div hidden={activeTab !== 'grade'} className="tab-panel">
+            <GradeTab
+              bank={bank}
+              aiConfig={aiConfig}
+              classroomStatus={classroomStatus}
+              resetSignal={resetSignal}
+              onSelectSubject={handleSelectSubject}
+              onSelectAssignment={handleSelectAssignment}
+              onToggleAiExpanded={handleToggleAiExpanded}
+              onQuickAddComment={handleQuickAddComment}
+              onApplyToClassroom={(payload) => bridge.applyToClassroomWithFallback(payload)}
+              onCopyText={handleCopyText}
+              onCaptureTab={() => bridge.captureActiveTabScreenshot()}
+              onEvaluateAi={(args) =>
+                evaluateAi({
+                  config: aiConfigRef.current,
+                  ...args,
+                })
+              }
+              onOpenAiSettings={handleOpenAiSettings}
+            />
+          </div>
+          {activeTab === 'manage' ? (
+            <ManageTab
+              bank={bank}
+              aiConfig={aiConfig}
+              subView={manageSubView}
+              onSubViewChange={setManageSubView}
+              onUpdateBank={persistBank}
+              onUpdateAiConfig={persistAiConfig}
+              onTestAiConnection={testConnection}
+              onDownloadJson={downloadJson}
+            />
+          ) : null}
+        </>
       )}
     </div>
   );

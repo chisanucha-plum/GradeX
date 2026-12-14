@@ -181,20 +181,22 @@ describe('ManageTab & App integration', () => {
     await screen.findByRole('tab', { name: 'ตรวจงาน' });
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
 
+    const manageTab = await screen.findByTestId('manage-tab');
+
     // 1. Add a new Subject: Web Programming
-    await user.click(screen.getByRole('button', { name: '+ เพิ่มรายวิชา' }));
-    await user.type(screen.getByLabelText('ชื่อรายวิชา'), 'Web Programming');
-    const maxScoreInput = screen.getByLabelText('คะแนนเต็มเริ่มต้น') as HTMLInputElement;
+    await user.click(within(manageTab).getByRole('button', { name: '+ เพิ่มรายวิชา' }));
+    await user.type(within(manageTab).getByLabelText('ชื่อรายวิชา'), 'Web Programming');
+    const maxScoreInput = within(manageTab).getByLabelText('คะแนนเต็มเริ่มต้น') as HTMLInputElement;
     await user.clear(maxScoreInput);
     await user.type(maxScoreInput, '20');
-    await user.selectOptions(screen.getByLabelText('ฐานคะแนนเริ่มต้น'), 'max');
+    await user.selectOptions(within(manageTab).getByLabelText('ฐานคะแนนเริ่มต้น'), 'max');
     await user.type(
-      screen.getByLabelText('เกณฑ์/บริบทสำหรับ AI (ไม่บังคับ)'),
+      within(manageTab).getByLabelText('เกณฑ์/บริบทสำหรับ AI (ไม่บังคับ)'),
       'เน้นโครงสร้าง HTML5 และความถูกต้องของ CSS',
     );
-    await user.click(screen.getByRole('button', { name: 'เพิ่มรายวิชา' }));
+    await user.click(within(manageTab).getByRole('button', { name: 'เพิ่มรายวิชา' }));
 
-    expect(await screen.findByText('Web Programming')).toBeInTheDocument();
+    expect(await within(manageTab).findByText('Web Programming')).toBeInTheDocument();
 
     await waitFor(() => {
       const bank = harness.store.gradingBank as GradingBankData;
@@ -243,7 +245,7 @@ describe('ManageTab & App integration', () => {
     );
     await user.click(screen.getByRole('button', { name: 'เพิ่มใบงาน' }));
 
-    expect(await screen.findByText('Lab 1: Responsive Grid')).toBeInTheDocument();
+    expect(await within(manageTab).findByText('Lab 1: Responsive Grid')).toBeInTheDocument();
 
     // Edit the assignment inline
     await user.click(screen.getByRole('button', { name: 'แก้ไขใบงาน Lab 1: Responsive Grid' }));
@@ -253,7 +255,7 @@ describe('ManageTab & App integration', () => {
     await user.type(editAsnName, 'Lab 1: CSS Grid Layout');
     await user.click(within(editAsnForm).getByRole('button', { name: 'บันทึก' }));
 
-    expect(await screen.findByText('Lab 1: CSS Grid Layout')).toBeInTheDocument();
+    expect(await within(manageTab).findByText('Lab 1: CSS Grid Layout')).toBeInTheDocument();
 
     // Select the edited assignment and add assignment-scoped & subject-scoped comments
     await user.click(screen.getByRole('button', { name: 'เลือกใบงาน Lab 1: CSS Grid Layout' }));
@@ -307,20 +309,23 @@ describe('ManageTab & App integration', () => {
     await screen.findByRole('tab', { name: 'ตรวจงาน' });
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
 
-    // Filter comments by scope: ใบงาน vs ส่วนกลาง
-    const filterGroup = screen.getByRole('group', { name: 'กรองขอบเขตคอมเมนต์' });
+    // Filter comments by scope: ใบงาน vs ส่วนกลาง (scoped to ManageTab's comments section)
+    const manageComments = screen.getByTestId('manage-comments-section');
+    const filterGroup = within(manageComments).getByRole('group', { name: 'กรองขอบเขตคอมเมนต์' });
     await user.click(within(filterGroup).getByRole('button', { name: 'ใบงาน' }));
-    expect(screen.getByText('อธิบาย f')).toBeInTheDocument();
-    expect(screen.queryByText('ส่งงานไม่ครบ')).not.toBeInTheDocument();
+    expect(within(manageComments).getByText('อธิบาย f')).toBeInTheDocument();
+    expect(within(manageComments).queryByText('ส่งงานไม่ครบ')).not.toBeInTheDocument();
 
     await user.click(within(filterGroup).getByRole('button', { name: 'ส่วนกลาง' }));
-    expect(screen.getByText('ส่งงานไม่ครบ')).toBeInTheDocument();
-    expect(screen.queryByText('อธิบาย f')).not.toBeInTheDocument();
+    expect(within(manageComments).getByText('ส่งงานไม่ครบ')).toBeInTheDocument();
+    expect(within(manageComments).queryByText('อธิบาย f')).not.toBeInTheDocument();
 
     await user.click(within(filterGroup).getByRole('button', { name: 'ใบงาน' }));
 
     // Reorder assignment comment 'ยังไม่ใช้ for' up above 'อธิบาย f'
-    await user.click(screen.getByRole('button', { name: 'เลื่อนคอมเมนต์ ยังไม่ใช้ for ขึ้น' }));
+    await user.click(
+      within(manageComments).getByRole('button', { name: 'เลื่อนคอมเมนต์ ยังไม่ใช้ for ขึ้น' }),
+    );
     await waitFor(() => {
       const assignComments = (harness.store.gradingBank as GradingBankData).comments
         .filter((c) => c.scope === 'assignment')
@@ -329,13 +334,15 @@ describe('ManageTab & App integration', () => {
     });
 
     // Edit comment inline
-    await user.click(screen.getByRole('button', { name: 'แก้ไขคอมเมนต์ อธิบาย f' }));
-    const editCmtForm = screen.getByTestId('edit-comment-form');
+    await user.click(
+      within(manageComments).getByRole('button', { name: 'แก้ไขคอมเมนต์ อธิบาย f' }),
+    );
+    const editCmtForm = within(manageComments).getByTestId('edit-comment-form');
     const editCmtText = within(editCmtForm).getByLabelText('แก้ไขข้อความคอมเมนต์');
     await user.clear(editCmtText);
     await user.type(editCmtText, 'อธิบาย f-string');
     await user.click(within(editCmtForm).getByRole('button', { name: 'บันทึก' }));
-    expect(await screen.findByText('อธิบาย f-string')).toBeInTheDocument();
+    expect(await within(manageComments).findByText('อธิบาย f-string')).toBeInTheDocument();
 
     // Delete Assignment cascades assignment comments while keeping subject & subject/global comments
     await user.click(
@@ -728,7 +735,7 @@ describe('ManageTab & App integration', () => {
     });
   });
 
-  it('persists quick-added comment from GradeTab so it appears in ManageTab', async () => {
+  it('persists quick-added comment from GradeTab to ManageTab and does not resurrect it after deletion', async () => {
     const user = userEvent.setup({ delay: null });
     const harness = makeTestHarness();
 
@@ -751,11 +758,140 @@ describe('ManageTab & App integration', () => {
     expect(await screen.findByRole('checkbox', { name: /ลืมใส่ชื่อ-สกุล/ })).toBeChecked();
 
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    expect(await screen.findByText('ลืมใส่ชื่อ-สกุล')).toBeInTheDocument();
+    const manageComments = await screen.findByTestId('manage-comments-section');
+    expect(within(manageComments).getByText('ลืมใส่ชื่อ-สกุล')).toBeInTheDocument();
     expect(
       (harness.store.gradingBank as GradingBankData).comments.some(
         (c) => c.text === 'ลืมใส่ชื่อ-สกุล',
       ),
     ).toBe(true);
+
+    // Delete the quick-added comment in ManageTab, return to GradeTab, and verify it stays deleted
+    await user.click(
+      within(manageComments).getByRole('button', { name: 'ลบคอมเมนต์ ลืมใส่ชื่อ-สกุล' }),
+    );
+    await waitFor(() => {
+      expect(within(manageComments).queryByText('ลืมใส่ชื่อ-สกุล')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
+    expect(screen.queryByRole('checkbox', { name: /ลืมใส่ชื่อ-สกุล/ })).not.toBeInTheDocument();
+  });
+
+  it('preserves previous bank state cleanly when storage write fails during JSON import or seed reset', async () => {
+    const user = userEvent.setup({ delay: null });
+    const harness = makeTestHarness();
+    const saveSpy = vi
+      .spyOn(harness.storageClient, 'saveGradingBank')
+      .mockRejectedValue(new Error('QuotaExceededError: พื้นที่จัดเก็บเต็ม'));
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByRole('tab', { name: 'ตรวจงาน' });
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+
+    const replacementBank: GradingBankData = {
+      ...createSeedGradingBank(),
+      subjects: [
+        {
+          id: 'subj-new-fail',
+          name: 'Imported Failed Subject',
+          defaultMaxScore: 50,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [],
+      comments: [],
+    };
+
+    await user.click(screen.getByLabelText('แทนที่ทั้งหมด (Replace)'));
+    const importInput = screen.getByLabelText('เลือกไฟล์ JSON สำรองข้อมูล') as HTMLInputElement;
+    await user.upload(
+      importInput,
+      new File([serializeGradingBankExport(replacementBank)], 'quota-fail.json', {
+        type: 'application/json',
+      }),
+    );
+
+    expect(await screen.findByTestId('backup-notice')).toHaveTextContent(
+      'QuotaExceededError: พื้นที่จัดเก็บเต็ม',
+    );
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    // Previous in-memory bank state was NOT mutated
+    await user.click(screen.getByRole('button', { name: 'ชุดคอมเมนต์' }));
+    const manageSubjects = screen.getByTestId('manage-subjects-section');
+    expect(within(manageSubjects).getByText('Python พื้นฐาน')).toBeInTheDocument();
+    expect(within(manageSubjects).queryByText('Imported Failed Subject')).not.toBeInTheDocument();
+
+    // Seed reset failure also surfaces cleanly without unhandled rejection
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.click(screen.getByRole('button', { name: 'รีเซ็ตเป็นชุดตัวอย่างเริ่มต้น' }));
+    await user.click(screen.getByRole('button', { name: 'ยืนยันรีเซ็ต' }));
+    expect(await screen.findByTestId('backup-notice')).toHaveTextContent(
+      'QuotaExceededError: พื้นที่จัดเก็บเต็ม',
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
+    expect(screen.getByRole('option', { name: 'Python พื้นฐาน' })).toBeInTheDocument();
+  });
+
+  it('preserves selected comments, extra note, and AI attachments across tab switch and ไปตั้งค่า AI shortcut', async () => {
+    const user = userEvent.setup({ delay: null });
+    const harness = makeTestHarness();
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    const noForCheckbox = await screen.findByRole('checkbox', { name: /ยังไม่ใช้ for/ });
+    await user.click(noForCheckbox);
+    await user.type(screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)'), 'ตรวจสอบบรรทัดที่ 5');
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    await user.upload(
+      screen.getByTestId('ai-file-input') as HTMLInputElement,
+      new File(['print("draft")'], 'draft.py', { type: 'text/x-python' }),
+    );
+    expect(await screen.findByText('draft.py')).toBeInTheDocument();
+
+    // Jump to ManageTab via ไปตั้งค่า AI shortcut, configure key, and return to ตรวจงาน
+    await user.click(screen.getByRole('button', { name: 'ไปตั้งค่า AI' }));
+    const apiKeyInput = await screen.findByLabelText('Gemini API Key');
+    await user.type(apiKeyInput, 'AIzaKeepGradingState');
+    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
+
+    expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
+    expect(
+      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+    ).toBe('ตรวจสอบบรรทัดที่ 5');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+      'ยังไม่ใช้ for\nตรวจสอบบรรทัดที่ 5',
+    );
+    expect(screen.getByText('draft.py')).toBeInTheDocument();
+
+    // Also verify switching via top Manage tab button and back preserves GradeTab state
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
+    expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
+    expect(
+      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+    ).toBe('ตรวจสอบบรรทัดที่ 5');
   });
 });

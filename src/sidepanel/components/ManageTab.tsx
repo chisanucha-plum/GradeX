@@ -225,6 +225,35 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
   }, [activeAssignment?.id, selectedAssignmentId]);
 
   const [bankError, setBankError] = useState<string | null>(null);
+  const bankRef = useRef(bank);
+  bankRef.current = bank;
+  const latestBankRef = useRef(bank);
+  const pendingWritesRef = useRef(0);
+  if (pendingWritesRef.current === 0) {
+    latestBankRef.current = bank;
+  }
+
+  const applyBankMutation = async (
+    buildNext: (current: GradingBankData) => GradingBankData,
+    onSuccess?: () => void,
+  ): Promise<void> => {
+    const nextBank = buildNext(latestBankRef.current);
+    latestBankRef.current = nextBank;
+    pendingWritesRef.current += 1;
+    try {
+      await onUpdateBank(nextBank);
+      setBankError(null);
+      onSuccess?.();
+    } catch (err) {
+      latestBankRef.current = bankRef.current;
+      setBankError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลได้');
+    } finally {
+      pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+      if (pendingWritesRef.current === 0) {
+        latestBankRef.current = bankRef.current;
+      }
+    }
+  };
 
   // Subject Add / Edit state
   const [showAddSubject, setShowAddSubject] = useState(false);
@@ -319,30 +348,34 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     }
 
     const rubric = newSubRubric.trim();
+    const current = latestBankRef.current;
     const nextSubject: Subject = {
       id: createUniqueId(
         'subj',
-        bank.subjects.map((s) => s.id),
+        current.subjects.map((s) => s.id),
       ),
       name,
       defaultMaxScore: max,
       defaultScoringBase: newSubBase,
       ...(rubric ? { rubricContext: rubric } : {}),
-      order: nextOrderInList(bank.subjects),
+      order: nextOrderInList(current.subjects),
     };
 
-    setBankError(null);
-    setSelectedSubjectId(nextSubject.id);
-    setSelectedAssignmentId(undefined);
-    setNewSubName('');
-    setNewSubMax('10');
-    setNewSubBase('max');
-    setNewSubRubric('');
-    setShowAddSubject(false);
-    void onUpdateBank({
-      ...bank,
-      subjects: [...bank.subjects, nextSubject],
-    });
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        subjects: [...curr.subjects, nextSubject],
+      }),
+      () => {
+        setSelectedSubjectId(nextSubject.id);
+        setSelectedAssignmentId(undefined);
+        setNewSubName('');
+        setNewSubMax('10');
+        setNewSubBase('max');
+        setNewSubRubric('');
+        setShowAddSubject(false);
+      },
+    );
   };
 
   const startEditSubject = (subject: Subject) => {
@@ -367,30 +400,36 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
       return;
     }
     const rubric = editSubRubric.trim();
-    setBankError(null);
-    setEditingSubjectId(null);
-    void onUpdateBank({
-      ...bank,
-      subjects: bank.subjects.map((sub) => {
-        if (sub.id !== subjectId) return sub;
-        return {
-          id: sub.id,
-          name,
-          defaultMaxScore: max,
-          defaultScoringBase: editSubBase,
-          order: sub.order,
-          ...(rubric ? { rubricContext: rubric } : {}),
-        };
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        subjects: curr.subjects.map((sub) => {
+          if (sub.id !== subjectId) return sub;
+          return {
+            id: sub.id,
+            name,
+            defaultMaxScore: max,
+            defaultScoringBase: editSubBase,
+            order: sub.order,
+            ...(rubric ? { rubricContext: rubric } : {}),
+          };
+        }),
       }),
-    });
+      () => {
+        setEditingSubjectId(null);
+      },
+    );
   };
 
   const handleDeleteSubject = (subjectId: string) => {
-    setBankError(null);
-    if (editingSubjectId === subjectId) {
-      setEditingSubjectId(null);
-    }
-    void onUpdateBank(deleteSubjectCascade(bank, subjectId));
+    void applyBankMutation(
+      (curr) => deleteSubjectCascade(curr, subjectId),
+      () => {
+        if (editingSubjectId === subjectId) {
+          setEditingSubjectId(null);
+        }
+      },
+    );
   };
 
   const handleAddAssignment = (e: React.FormEvent) => {
@@ -408,30 +447,37 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     }
 
     const rubric = newAsnRubric.trim();
+    const current = latestBankRef.current;
+    const currentSubjectAssignments = current.assignments.filter(
+      (a) => a.subjectId === activeSubject.id,
+    );
     const nextAssignment: Assignment = {
       id: createUniqueId(
         'assign',
-        bank.assignments.map((a) => a.id),
+        current.assignments.map((a) => a.id),
       ),
       subjectId: activeSubject.id,
       name,
       ...(maxParsed !== undefined && maxParsed !== null ? { maxScore: maxParsed } : {}),
       ...(newAsnBase ? { scoringBase: newAsnBase } : {}),
       ...(rubric ? { rubricContext: rubric } : {}),
-      order: nextOrderInList(subjectAssignments),
+      order: nextOrderInList(currentSubjectAssignments),
     };
 
-    setBankError(null);
-    setSelectedAssignmentId(nextAssignment.id);
-    setNewAsnName('');
-    setNewAsnMax('');
-    setNewAsnBase('');
-    setNewAsnRubric('');
-    setShowAddAssignment(false);
-    void onUpdateBank({
-      ...bank,
-      assignments: [...bank.assignments, nextAssignment],
-    });
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        assignments: [...curr.assignments, nextAssignment],
+      }),
+      () => {
+        setSelectedAssignmentId(nextAssignment.id);
+        setNewAsnName('');
+        setNewAsnMax('');
+        setNewAsnBase('');
+        setNewAsnRubric('');
+        setShowAddAssignment(false);
+      },
+    );
   };
 
   const startEditAssignment = (assignment: Assignment) => {
@@ -456,31 +502,37 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
       return;
     }
     const rubric = editAsnRubric.trim();
-    setBankError(null);
-    setEditingAssignmentId(null);
-    void onUpdateBank({
-      ...bank,
-      assignments: bank.assignments.map((asn) => {
-        if (asn.id !== assignmentId) return asn;
-        return {
-          id: asn.id,
-          subjectId: asn.subjectId,
-          name,
-          order: asn.order,
-          ...(maxParsed !== undefined && maxParsed !== null ? { maxScore: maxParsed } : {}),
-          ...(editAsnBase ? { scoringBase: editAsnBase } : {}),
-          ...(rubric ? { rubricContext: rubric } : {}),
-        };
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        assignments: curr.assignments.map((asn) => {
+          if (asn.id !== assignmentId) return asn;
+          return {
+            id: asn.id,
+            subjectId: asn.subjectId,
+            name,
+            order: asn.order,
+            ...(maxParsed !== undefined && maxParsed !== null ? { maxScore: maxParsed } : {}),
+            ...(editAsnBase ? { scoringBase: editAsnBase } : {}),
+            ...(rubric ? { rubricContext: rubric } : {}),
+          };
+        }),
       }),
-    });
+      () => {
+        setEditingAssignmentId(null);
+      },
+    );
   };
 
   const handleDeleteAssignment = (assignmentId: string) => {
-    setBankError(null);
-    if (editingAssignmentId === assignmentId) {
-      setEditingAssignmentId(null);
-    }
-    void onUpdateBank(deleteAssignmentCascade(bank, assignmentId));
+    void applyBankMutation(
+      (curr) => deleteAssignmentCascade(curr, assignmentId),
+      () => {
+        if (editingAssignmentId === assignmentId) {
+          setEditingAssignmentId(null);
+        }
+      },
+    );
   };
 
   const handleAddComment = (e: React.FormEvent) => {
@@ -500,7 +552,8 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     const subjectId = scope === 'global' ? undefined : activeSubject?.id;
     const assignmentId = scope === 'assignment' ? activeAssignment?.id : undefined;
 
-    const bucket = bank.comments.filter((c) => {
+    const current = latestBankRef.current;
+    const bucket = current.comments.filter((c) => {
       if (c.scope !== scope) return false;
       if (scope === 'global') return true;
       if (scope === 'subject') return c.subjectId === subjectId;
@@ -510,7 +563,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     const nextComment: CommentItem = {
       id: createUniqueId(
         'cmt',
-        bank.comments.map((c) => c.id),
+        current.comments.map((c) => c.id),
       ),
       text,
       scope,
@@ -521,14 +574,17 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
       order: nextOrderInList(bucket),
     };
 
-    setBankError(null);
-    setNewCmtText('');
-    setNewCmtValue('1');
-    setShowAddComment(false);
-    void onUpdateBank({
-      ...bank,
-      comments: [...bank.comments, nextComment],
-    });
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        comments: [...curr.comments, nextComment],
+      }),
+      () => {
+        setNewCmtText('');
+        setNewCmtValue('1');
+        setShowAddComment(false);
+      },
+    );
   };
 
   const startEditComment = (comment: CommentItem) => {
@@ -568,45 +624,54 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
       return;
     }
 
-    setBankError(null);
-    setEditingCommentId(null);
     const scopeChanged = nextScope !== original.scope;
-    const targetBucket = scopeChanged
-      ? bank.comments.filter((c) => {
-          if (c.scope !== nextScope) return false;
-          if (nextScope === 'global') return true;
-          if (nextScope === 'subject') return c.subjectId === nextSubjectId;
-          return c.subjectId === nextSubjectId && c.assignmentId === nextAssignmentId;
-        })
-      : [];
 
-    void onUpdateBank({
-      ...bank,
-      comments: bank.comments.map((cmt) => {
-        if (cmt.id !== original.id) return cmt;
+    void applyBankMutation(
+      (curr) => {
+        const targetBucket = scopeChanged
+          ? curr.comments.filter((c) => {
+              if (c.scope !== nextScope) return false;
+              if (nextScope === 'global') return true;
+              if (nextScope === 'subject') return c.subjectId === nextSubjectId;
+              return c.subjectId === nextSubjectId && c.assignmentId === nextAssignmentId;
+            })
+          : [];
+
         return {
-          id: cmt.id,
-          text,
-          scope: nextScope,
-          ...(nextSubjectId !== undefined ? { subjectId: nextSubjectId } : {}),
-          ...(nextAssignmentId !== undefined ? { assignmentId: nextAssignmentId } : {}),
-          scoreMode: editCmtMode,
-          scoreValue: val,
-          order: scopeChanged ? nextOrderInList(targetBucket) : cmt.order,
+          ...curr,
+          comments: curr.comments.map((cmt) => {
+            if (cmt.id !== original.id) return cmt;
+            return {
+              id: cmt.id,
+              text,
+              scope: nextScope,
+              ...(nextSubjectId !== undefined ? { subjectId: nextSubjectId } : {}),
+              ...(nextAssignmentId !== undefined ? { assignmentId: nextAssignmentId } : {}),
+              scoreMode: editCmtMode,
+              scoreValue: val,
+              order: scopeChanged ? nextOrderInList(targetBucket) : cmt.order,
+            };
+          }),
         };
-      }),
-    });
+      },
+      () => {
+        setEditingCommentId(null);
+      },
+    );
   };
 
   const handleDeleteComment = (commentId: string) => {
-    setBankError(null);
-    if (editingCommentId === commentId) {
-      setEditingCommentId(null);
-    }
-    void onUpdateBank({
-      ...bank,
-      comments: bank.comments.filter((c) => c.id !== commentId),
-    });
+    void applyBankMutation(
+      (curr) => ({
+        ...curr,
+        comments: curr.comments.filter((c) => c.id !== commentId),
+      }),
+      () => {
+        if (editingCommentId === commentId) {
+          setEditingCommentId(null);
+        }
+      },
+    );
   };
 
   const getTierBounds = (comment: CommentItem): { index: number; length: number } => {
@@ -751,15 +816,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนรายวิชา ${subject.name} ขึ้น`}
                         disabled={idx === 0}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             subjects: reorderInBucket(
-                              bank.subjects,
+                              curr.subjects,
                               () => true,
                               subject.id,
                               -1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▲
@@ -770,15 +835,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนรายวิชา ${subject.name} ลง`}
                         disabled={idx === sortedSubjects.length - 1}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             subjects: reorderInBucket(
-                              bank.subjects,
+                              curr.subjects,
                               () => true,
                               subject.id,
                               1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▼
@@ -1009,15 +1074,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนใบงาน ${assignment.name} ขึ้น`}
                         disabled={idx === 0}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             assignments: reorderInBucket(
-                              bank.assignments,
+                              curr.assignments,
                               (a) => a.subjectId === activeSubject.id,
                               assignment.id,
                               -1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▲
@@ -1028,15 +1093,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนใบงาน ${assignment.name} ลง`}
                         disabled={idx === subjectAssignments.length - 1}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             assignments: reorderInBucket(
-                              bank.assignments,
+                              curr.assignments,
                               (a) => a.subjectId === activeSubject.id,
                               assignment.id,
                               1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▼
@@ -1302,15 +1367,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนคอมเมนต์ ${comment.text} ขึ้น`}
                         disabled={index <= 0}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             comments: reorderInBucket(
-                              bank.comments,
+                              curr.comments,
                               (item) => isSameCommentBucket(item, comment),
                               comment.id,
                               -1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▲
@@ -1321,15 +1386,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         aria-label={`เลื่อนคอมเมนต์ ${comment.text} ลง`}
                         disabled={index < 0 || index >= length - 1}
                         onClick={() =>
-                          void onUpdateBank({
-                            ...bank,
+                          void applyBankMutation((curr) => ({
+                            ...curr,
                             comments: reorderInBucket(
-                              bank.comments,
+                              curr.comments,
                               (item) => isSameCommentBucket(item, comment),
                               comment.id,
                               1,
                             ),
-                          })
+                          }))
                         }
                       >
                         ▼
@@ -1465,10 +1530,15 @@ function AiSettingsSection({
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiConnectionTestResult | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<{
+    message: string;
+    tone: 'success' | 'error';
+  } | null>(null);
   const testRequestSeqRef = useRef(0);
+  const pendingWritesRef = useRef(0);
 
   useEffect(() => {
+    if (pendingWritesRef.current > 0) return;
     setDraft((prev) => {
       if (areAiConfigsEqual(prev, aiConfig)) {
         return prev;
@@ -1478,12 +1548,28 @@ function AiSettingsSection({
     });
   }, [aiConfig]);
 
+  const persistConfig = async (next: AiConfig, showSuccessNotice: boolean): Promise<void> => {
+    pendingWritesRef.current += 1;
+    try {
+      await onUpdateAiConfig(next);
+      setSaveNotice(
+        showSuccessNotice ? { message: 'บันทึกการตั้งค่า AI แล้ว', tone: 'success' } : null,
+      );
+    } catch (err) {
+      setSaveNotice({
+        message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่า AI ได้',
+        tone: 'error',
+      });
+    } finally {
+      pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+    }
+  };
+
   const updateField = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => {
     const next = { ...draftRef.current, [key]: value };
     draftRef.current = next;
     setDraft(next);
-    void onUpdateAiConfig(next);
-    setSaveNotice(null);
+    void persistConfig(next, false);
   };
 
   const handleProviderChange = (provider: AiProviderType) => {
@@ -1493,8 +1579,7 @@ function AiSettingsSection({
 
   const handleSaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void onUpdateAiConfig(draft);
-    setSaveNotice('บันทึกการตั้งค่า AI แล้ว');
+    void persistConfig(draftRef.current, true);
   };
 
   const handleTestConnection = async () => {
@@ -1674,8 +1759,12 @@ function AiSettingsSection({
       ) : null}
 
       {saveNotice ? (
-        <div data-testid="ai-save-notice" role="status" className="notice-banner notice-banner--success">
-          {saveNotice}
+        <div
+          data-testid="ai-save-notice"
+          role={saveNotice.tone === 'error' ? 'alert' : 'status'}
+          className={`notice-banner notice-banner--${saveNotice.tone}`}
+        >
+          {saveNotice.message}
         </div>
       ) : null}
     </form>
@@ -1696,42 +1785,76 @@ function GeneralBackupSection({
   const [quickScoresDraft, setQuickScoresDraft] = useState(
     bank.preferences.quickScores.join(', '),
   );
+  const quickScoresDraftRef = useRef(quickScoresDraft);
+  quickScoresDraftRef.current = quickScoresDraft;
   const [importMode, setImportMode] = useState<ImportMode>('merge');
   const [backupNotice, setBackupNotice] = useState<{
     message: string;
     tone: 'success' | 'error';
   } | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const bankRef = useRef(bank);
+  bankRef.current = bank;
+  const latestBankRef = useRef(bank);
+  const pendingWritesRef = useRef(0);
+  if (pendingWritesRef.current === 0) {
+    latestBankRef.current = bank;
+  }
 
   useEffect(() => {
-    const parsedDraft = parseQuickScoresInput(quickScoresDraft);
+    if (pendingWritesRef.current > 0) return;
+    const parsedDraft = parseQuickScoresInput(quickScoresDraftRef.current);
     if (!arraysEqual(parsedDraft, bank.preferences.quickScores)) {
-      setQuickScoresDraft(bank.preferences.quickScores.join(', '));
+      const formatted = bank.preferences.quickScores.join(', ');
+      quickScoresDraftRef.current = formatted;
+      setQuickScoresDraft(formatted);
     }
   }, [bank.preferences.quickScores]);
 
   const updatePreferences = (patch: Partial<GradingBankData['preferences']>) => {
-    void onUpdateBank({
-      ...bank,
+    const current = latestBankRef.current;
+    const nextBank: GradingBankData = {
+      ...current,
       preferences: {
-        ...bank.preferences,
+        ...current.preferences,
         ...patch,
       },
-    });
+    };
+    latestBankRef.current = nextBank;
+    pendingWritesRef.current += 1;
+    void (async () => {
+      try {
+        await onUpdateBank(nextBank);
+      } catch (err) {
+        latestBankRef.current = bankRef.current;
+        setBackupNotice({
+          message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่าได้',
+          tone: 'error',
+        });
+      } finally {
+        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+        if (pendingWritesRef.current === 0) {
+          latestBankRef.current = bankRef.current;
+        }
+      }
+    })();
   };
 
   const handleQuickScoresChange = (raw: string) => {
+    quickScoresDraftRef.current = raw;
     setQuickScoresDraft(raw);
     const parsed = parseQuickScoresInput(raw);
-    if (!arraysEqual(parsed, bank.preferences.quickScores)) {
+    if (!arraysEqual(parsed, latestBankRef.current.preferences.quickScores)) {
       updatePreferences({ quickScores: parsed });
     }
   };
 
   const handleQuickScoresBlur = () => {
-    const parsed = parseQuickScoresInput(quickScoresDraft);
-    setQuickScoresDraft(parsed.join(', '));
-    if (!arraysEqual(parsed, bank.preferences.quickScores)) {
+    const parsed = parseQuickScoresInput(quickScoresDraftRef.current);
+    const formatted = parsed.join(', ');
+    quickScoresDraftRef.current = formatted;
+    setQuickScoresDraft(formatted);
+    if (!arraysEqual(parsed, latestBankRef.current.preferences.quickScores)) {
       updatePreferences({ quickScores: parsed });
     }
   };
@@ -1786,6 +1909,7 @@ function GeneralBackupSection({
       importMode === 'merge' ? mergeGradingBank(bank, validation.data) : validation.data;
     try {
       await onUpdateBank(nextBank);
+      latestBankRef.current = nextBank;
       setBackupNotice({
         message:
           importMode === 'merge'
@@ -1794,6 +1918,7 @@ function GeneralBackupSection({
         tone: 'success',
       });
     } catch (err) {
+      latestBankRef.current = bankRef.current;
       setBackupNotice({
         message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลที่นำเข้าได้',
         tone: 'error',
@@ -1803,12 +1928,21 @@ function GeneralBackupSection({
 
   const handleConfirmResetSeed = async () => {
     const seed = createSeedGradingBank();
-    await onUpdateBank(seed);
-    setConfirmResetOpen(false);
-    setBackupNotice({
-      message: 'รีเซ็ตข้อมูลเป็นชุดตัวอย่างเริ่มต้นเรียบร้อยแล้ว',
-      tone: 'success',
-    });
+    try {
+      await onUpdateBank(seed);
+      latestBankRef.current = seed;
+      setConfirmResetOpen(false);
+      setBackupNotice({
+        message: 'รีเซ็ตข้อมูลเป็นชุดตัวอย่างเริ่มต้นเรียบร้อยแล้ว',
+        tone: 'success',
+      });
+    } catch (err) {
+      latestBankRef.current = bankRef.current;
+      setBackupNotice({
+        message: err instanceof Error ? err.message : 'ไม่สามารถรีเซ็ตข้อมูลได้',
+        tone: 'error',
+      });
+    }
   };
 
   return (
@@ -2005,7 +2139,7 @@ export function ManageTab({
   };
 
   return (
-    <div className="manage-tab">
+    <div className="manage-tab" data-testid="manage-tab">
       <div className="segmented-control" role="group" aria-label="หมวดจัดการและตั้งค่า">
         {(
           [

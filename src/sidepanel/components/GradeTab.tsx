@@ -227,6 +227,14 @@ export function GradeTab({
   );
 
   const [pendingCreatedComments, setPendingCreatedComments] = useState<CommentItem[]>([]);
+  useEffect(() => {
+    if (pendingCreatedComments.length === 0) return;
+    const bankIdSet = new Set(bank.comments.map((c) => c.id));
+    if (pendingCreatedComments.some((c) => bankIdSet.has(c.id))) {
+      setPendingCreatedComments((prev) => prev.filter((c) => !bankIdSet.has(c.id)));
+    }
+  }, [bank.comments, pendingCreatedComments]);
+
   const mergedComments = useMemo(() => {
     const bankIdSet = new Set(bank.comments.map((c) => c.id));
     const extras = pendingCreatedComments.filter((c) => !bankIdSet.has(c.id));
