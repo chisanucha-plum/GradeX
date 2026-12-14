@@ -4,13 +4,14 @@ const GRADE_LABEL_TERMS = ['คะแนน', 'เกรด', 'grade', 'points',
 const GRADE_EXCLUSION_TERMS = [
   'ค้นหา',
   'search',
-  'คะแนนเต็ม',
+  'แก้ไขคะแนนเต็ม',
   'แก้ไขคะแนน',
   'เปลี่ยนคะแนนเต็ม',
+  'ตั้งคะแนนเต็ม',
   'max points',
   'maximum points',
-  'out of',
   'total points',
+  'change total points',
   'edit max',
   'edit points',
 ];
@@ -63,6 +64,14 @@ function isExcludedGradeInput(input: HTMLInputElement): boolean {
     return true;
   }
   const descriptor = getDescriptorText(input);
+  const isStandaloneMaxLabel = [
+    input.getAttribute('aria-label'),
+    input.getAttribute('placeholder'),
+    input.getAttribute('title'),
+  ].some((v) => v?.trim().toLowerCase() === 'คะแนนเต็ม');
+  if (isStandaloneMaxLabel) {
+    return true;
+  }
   return includesAnyTerm(descriptor, GRADE_EXCLUSION_TERMS);
 }
 

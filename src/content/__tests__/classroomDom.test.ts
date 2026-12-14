@@ -356,6 +356,43 @@ describe('Guards, fallbacks, partial fills, and student key detection', () => {
     expect((doc.getElementById('thai-class-comment') as HTMLTextAreaElement).value).toBe('existing class');
   });
 
+  it('matches "Points out of 100", "Score out of 10", and "คะแนน (คะแนนเต็ม 10)" while excluding max-points editors', () => {
+    const enDoc = createDoc(`
+      <aside>
+        <input id="edit-max" type="text" aria-label="Edit max points" value="100" />
+        <input id="total-pts" type="text" aria-label="Total points" value="100" />
+        <div>
+          <input id="points-out-of" type="text" aria-label="Points out of 100" />
+          <span>/100</span>
+        </div>
+      </aside>
+    `);
+    expect(findGradeInput(enDoc)?.id).toBe('points-out-of');
+
+    const scoreOutOfDoc = createDoc(`
+      <aside>
+        <input id="edit-pts" type="text" aria-label="Edit points" value="10" />
+        <div>
+          <input id="score-out-of" type="text" aria-label="Score out of 10" />
+          <span>/10</span>
+        </div>
+      </aside>
+    `);
+    expect(findGradeInput(scoreOutOfDoc)?.id).toBe('score-out-of');
+
+    const thDoc = createDoc(`
+      <aside>
+        <input id="edit-max-th" type="text" aria-label="แก้ไขคะแนนเต็ม" value="10" />
+        <input id="standalone-max-th" type="text" aria-label="คะแนนเต็ม" value="10" />
+        <div>
+          <input id="grade-with-max-th" type="text" aria-label="คะแนน (คะแนนเต็ม 10)" />
+          <span>/10</span>
+        </div>
+      </aside>
+    `);
+    expect(findGradeInput(thDoc)?.id).toBe('grade-with-max-th');
+  });
+
   it('changes studentKey when URL token or selected student header changes, and returns null off Classroom', () => {
     const doc = createDoc(`
       <header><button aria-haspopup="listbox">Student A</button></header>
