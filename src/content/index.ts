@@ -1,0 +1,177 @@
+import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
+import { fillClassroomFields } from './filler';
+import { inspectClassroomPage } from './selectors';
+
+export interface ContentScriptOptions {
+  doc?: Document;
+  win?: Window;
+  getHref?: () => string;
+  debounceMs?: number;
+  urlPollMs?: number;
+  onMessageAddListener?: (
+    listener: (
+      message: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (response: unknown) => void,
+    ) => boolean | void,
+  ) => void;
+  sendMessage?: (message: RuntimeEvent) => Promise<unknown> | void;
+}
+
+export interface ContentScriptController {
+  cleanup: () => void;
+}
+
+function serializeStatus(status: ClassroomStatus): string {
+  return JSON.stringify([
+    status.onClassroom,
+    status.canFillGrade,
+    status.canFillComment,
+    status.detectedMaxScore,
+    status.studentKey,
+  ]);
+}
+
+function emitRuntimeEvent(
+  sendMessage: (message: RuntimeEvent) => Promise<unknown> | void,
+  status: ClassroomStatus,
+): void {
+  try {
+    const maybePromise = sendMessage({ type: 'CLASSROOM_STATE_UPDATED', status });
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+      (maybePromise as Promise<unknown>).catch(() => {
+        // Side Panel may be closed ("Receiving end does not exist"); ignore harmlessly.
+      });
+    }
+  } catch {
+    // Ignore synchronous runtime disconnect errors.
+  }
+}
+
+/**
+ * Registers Classroom message handlers and debounced DOM/URL observers.
+ */
+export function initClassroomContentScript(
+  options: ContentScriptOptions = {},
+): ContentScriptController {
+  const doc = options.doc ?? document;
+  const win = options.win ?? window;
+  const getHref = options.getHref ?? (() => win.location.href);
+  const debounceMs = options.debounceMs ?? 300;
+  const urlPollMs = options.urlPollMs ?? 500;
+
+  const addListener =
+    options.onMessageAddListener ??
+    ((listener) => {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+        chrome.runtime.onMessage.addListener(listener);
+      }
+    });
+
+  const sendMessage =
+    options.sendMessage ??
+    ((event: RuntimeEvent) => {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        return chrome.runtime.sendMessage(event);
+      }
+      return undefined;
+    });
+
+  addListener((message, _sender, sendResponse) => {
+    if (!message || typeof message !== 'object') {
+      return;
+    }
+    if (message.type === 'PING_STATUS') {
+      sendResponse(inspectClassroomPage(doc, getHref()));
+      return;
+    }
+    if (message.type === 'FILL_CLASSROOM') {
+      sendResponse(fillClassroomFields(doc, message.payload));
+    }
+  });
+
+  let lastHref = getHref();
+  let lastStatusKey = serializeStatus(inspectClassroomPage(doc, lastHref));
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushStatusCheck = () => {
+    debounceTimer = null;
+    const href = getHref();
+    lastHref = href;
+    const nextStatus = inspectClassroomPage(doc, href);
+    const nextKey = serializeStatus(nextStatus);
+    if (nextKey !== lastStatusKey) {
+      lastStatusKey = nextKey;
+      emitRuntimeEvent(sendMessage, nextStatus);
+    }
+  };
+
+  const scheduleCheck = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+    }
+    debounceTimer = setTimeout(flushStatusCheck, debounceMs);
+  };
+
+  const ObserverCtor =
+    (win as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver ??
+    MutationObserver;
+  const observer = new ObserverCtor(() => {
+    scheduleCheck();
+  });
+
+  const targetNode = doc.body ?? doc.documentElement;
+  if (targetNode) {
+    observer.observe(targetNode, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: [
+        'aria-label',
+        'aria-hidden',
+        'hidden',
+        'style',
+        'disabled',
+        'readonly',
+        'contenteditable',
+      ],
+    });
+  }
+
+  const onUrlEvent = () => scheduleCheck();
+  win.addEventListener?.('popstate', onUrlEvent);
+  win.addEventListener?.('hashchange', onUrlEvent);
+
+  const urlInterval = setInterval(() => {
+    const currentHref = getHref();
+    if (currentHref !== lastHref) {
+      lastHref = currentHref;
+      if (debounceTimer === null) {
+        scheduleCheck();
+      }
+    }
+  }, urlPollMs);
+
+  return {
+    cleanup: () => {
+      observer.disconnect();
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      clearInterval(urlInterval);
+      win.removeEventListener?.('popstate', onUrlEvent);
+      win.removeEventListener?.('hashchange', onUrlEvent);
+    },
+  };
+}
+
+if (
+  typeof chrome !== 'undefined' &&
+  Boolean(chrome.runtime?.onMessage) &&
+  typeof document !== 'undefined' &&
+  typeof window !== 'undefined'
+) {
+  initClassroomContentScript();
+}

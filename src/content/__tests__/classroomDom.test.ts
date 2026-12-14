@@ -1,0 +1,470 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  detectMaxScore,
+  detectStudentKey,
+  findGradeInput,
+  findPrivateCommentInput,
+  inspectClassroomPage,
+  isElementVisible,
+} from '../selectors';
+import { fillClassroomFields } from '../filler';
+import { initClassroomContentScript } from '../index';
+import type { RuntimeEvent, RuntimeRequest } from '../../core/types';
+
+function createDoc(html: string): Document {
+  const doc = document.implementation.createHTMLDocument('Classroom Test');
+  doc.body.innerHTML = html;
+  return doc;
+}
+
+describe('isElementVisible', () => {
+  it('returns true for normal visible elements even in jsdom (0x0 rect)', () => {
+    const doc = createDoc('<div><input id="ok" type="text" /></div>');
+    const input = doc.getElementById('ok')!;
+    expect(isElementVisible(input)).toBe(true);
+  });
+
+  it('rejects hidden, aria-hidden, display:none, visibility:hidden, and ancestor-hidden elements', () => {
+    const doc = createDoc(`
+      <input id="attr-hidden" hidden />
+      <input id="aria-hidden" aria-hidden="true" />
+      <input id="display-none" style="display: none" />
+      <input id="vis-hidden" style="visibility: hidden" />
+      <input id="type-hidden" type="hidden" />
+      <input id="disabled-in" disabled />
+      <input id="readonly-in" readonly />
+      <div style="display: none"><input id="anc-display" /></div>
+      <div aria-hidden="true"><input id="anc-aria" /></div>
+      <div hidden><input id="anc-hidden" /></div>
+    `);
+
+    for (const id of [
+      'attr-hidden',
+      'aria-hidden',
+      'display-none',
+      'vis-hidden',
+      'type-hidden',
+      'disabled-in',
+      'readonly-in',
+      'anc-display',
+      'anc-aria',
+      'anc-hidden',
+    ]) {
+      expect(isElementVisible(doc.getElementById(id)!)).toBe(false);
+    }
+  });
+});
+
+describe('Thai Google Classroom Grader fixture', () => {
+  const thaiUrl =
+    'https://classroom.google.com/c/MTIz/a/NDU2/submissions/by-status/and-sort-name/all/student/stu-01';
+
+  function buildThaiDoc(): Document {
+    return createDoc(`
+      <header>
+        <button aria-haspopup="listbox">สมชาย ใจดี</button>
+        <input type="search" aria-label="ค้นหา" />
+        <button id="post-btn" type="button">โพสต์</button>
+        <button id="return-btn" type="button">ส่งคืน</button>
+      </header>
+      <aside role="complementary">
+        <div class="hidden-decoy" style="display:none">
+          <input id="decoy-hidden-grade" aria-label="คะแนน" value="99" />
+          <textarea id="decoy-hidden-comment" aria-label="เพิ่มความคิดเห็นส่วนตัว"></textarea>
+        </div>
+        <div aria-hidden="true">
+          <input id="decoy-aria-grade" aria-label="คะแนน" />
+        </div>
+        <div class="max-points-editor">
+          <input id="decoy-max" type="text" aria-label="แก้ไขคะแนนเต็ม" value="10" />
+        </div>
+        <div class="grade-box">
+          <input id="real-grade" type="text" aria-label="คะแนน" />
+          <span>/10</span>
+        </div>
+        <section>
+          <h3>ความคิดเห็นส่วนตัว</h3>
+          <textarea id="real-comment" aria-label="เพิ่มความคิดเห็นส่วนตัว"></textarea>
+        </section>
+      </aside>
+    `);
+  }
+
+  it('detects grade, comment, max score, and ignores hidden/search/max-points decoys', () => {
+    const doc = buildThaiDoc();
+    const status = inspectClassroomPage(doc, thaiUrl);
+
+    expect(status.onClassroom).toBe(true);
+    expect(status.canFillGrade).toBe(true);
+    expect(status.canFillComment).toBe(true);
+    expect(status.detectedMaxScore).toBe(10);
+    expect(status.studentKey).toContain('สมชาย ใจดี');
+
+    expect(findGradeInput(doc)?.id).toBe('real-grade');
+    expect(findPrivateCommentInput(doc)?.id).toBe('real-comment');
+    expect(detectMaxScore(doc)).toBe(10);
+  });
+
+  it('fills grade and comment, dispatches input+change events, and never clicks Post/Return', () => {
+    const doc = buildThaiDoc();
+    const gradeEl = doc.getElementById('real-grade') as HTMLInputElement;
+    const commentEl = doc.getElementById('real-comment') as HTMLTextAreaElement;
+    const postBtn = doc.getElementById('post-btn') as HTMLButtonElement;
+    const returnBtn = doc.getElementById('return-btn') as HTMLButtonElement;
+
+    const gradeEvents: string[] = [];
+    const commentEvents: string[] = [];
+    gradeEl.addEventListener('input', () => gradeEvents.push('input'));
+    gradeEl.addEventListener('change', () => gradeEvents.push('change'));
+    commentEl.addEventListener('input', () => commentEvents.push('input'));
+    commentEl.addEventListener('change', () => commentEvents.push('change'));
+
+    const postClickSpy = vi.fn();
+    const returnClickSpy = vi.fn();
+    postBtn.addEventListener('click', postClickSpy);
+    returnBtn.addEventListener('click', returnClickSpy);
+
+    const result = fillClassroomFields(doc, {
+      score: 8,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'replace',
+    });
+
+    expect(result).toEqual({
+      gradeFilled: true,
+      commentFilled: true,
+      gradeSkipped: false,
+      commentSkipped: false,
+      detectedMaxScore: 10,
+    });
+    expect(gradeEl.value).toBe('8');
+    expect(commentEl.value).toBe('ส่งงานไม่ครบ');
+    expect(gradeEvents).toEqual(['input', 'change']);
+    expect(commentEvents).toEqual(['input', 'change']);
+    expect(postClickSpy).not.toHaveBeenCalled();
+    expect(returnClickSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('English Google Classroom Grader fixture with contenteditable', () => {
+  const enUrl = 'https://classroom.google.com/c/111/a/222/submissions/sub-9';
+
+  function buildEnglishDoc(): Document {
+    return createDoc(`
+      <header>
+        <div role="combobox" aria-label="Select student">Alice Wong</div>
+        <input aria-label="Search students" type="text" />
+        <button id="en-post" type="button">Post</button>
+        <button id="en-return" type="button">Return</button>
+      </header>
+      <main>
+        <section class="class-comments">
+          <h4>Class comments</h4>
+          <div role="textbox" contenteditable="true" id="class-comment" aria-label="Add class comment"></div>
+        </section>
+        <aside>
+          <input id="max-pts" type="number" aria-label="Max points" value="100" />
+          <div>
+            <input id="en-grade" type="text" aria-label="Grade" />
+            <span>/100</span>
+          </div>
+          <section class="private-comments">
+            <h4>Private comments</h4>
+            <div role="textbox" contenteditable="true" id="en-private" aria-label="Add private comment"></div>
+          </section>
+        </aside>
+      </main>
+    `);
+  }
+
+  it('fills grade and contenteditable private comment without touching class comment box', () => {
+    const doc = buildEnglishDoc();
+    const gradeEl = doc.getElementById('en-grade') as HTMLInputElement;
+    const privateEl = doc.getElementById('en-private') as HTMLElement;
+    const classCommentEl = doc.getElementById('class-comment') as HTMLElement;
+    const postSpy = vi.fn();
+    const returnSpy = vi.fn();
+    doc.getElementById('en-post')!.addEventListener('click', postSpy);
+    doc.getElementById('en-return')!.addEventListener('click', returnSpy);
+
+    const privateEvents: string[] = [];
+    privateEl.addEventListener('input', () => privateEvents.push('input'));
+    privateEl.addEventListener('change', () => privateEvents.push('change'));
+
+    const status = inspectClassroomPage(doc, enUrl);
+    expect(status.detectedMaxScore).toBe(100);
+    expect(status.canFillGrade).toBe(true);
+    expect(status.canFillComment).toBe(true);
+
+    const result = fillClassroomFields(doc, {
+      score: 95,
+      commentText: 'Good work!',
+      commentFillMode: 'replace',
+    });
+
+    expect(result).toEqual({
+      gradeFilled: true,
+      commentFilled: true,
+      gradeSkipped: false,
+      commentSkipped: false,
+      detectedMaxScore: 100,
+    });
+    expect(gradeEl.value).toBe('95');
+    expect((privateEl.innerText || privateEl.textContent || '').trim()).toBe('Good work!');
+    expect((classCommentEl.innerText || classCommentEl.textContent || '').trim()).toBe('');
+    expect(privateEvents).toEqual(['input', 'change']);
+    expect(postSpy).not.toHaveBeenCalled();
+    expect(returnSpy).not.toHaveBeenCalled();
+  });
+
+  it('supports append vs replace mode on both textarea and contenteditable', () => {
+    const doc = createDoc(`
+      <textarea id="ta" aria-label="เพิ่มความคิดเห็นส่วนตัว"></textarea>
+    `);
+    const ta = doc.getElementById('ta') as HTMLTextAreaElement;
+    ta.value = 'ตรวจรอบแรก';
+
+    fillClassroomFields(doc, {
+      score: null,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'append',
+    });
+    expect(ta.value).toBe('ตรวจรอบแรก\nส่งงานไม่ครบ');
+
+    fillClassroomFields(doc, {
+      score: null,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'replace',
+    });
+    expect(ta.value).toBe('ส่งงานไม่ครบ');
+
+    const ceDoc = buildEnglishDoc();
+    const ce = ceDoc.getElementById('en-private') as HTMLElement;
+    ce.textContent = 'ตรวจรอบแรก';
+
+    fillClassroomFields(ceDoc, {
+      score: null,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'append',
+    });
+    expect((ce.innerText || ce.textContent || '').trim()).toBe('ตรวจรอบแรก\nส่งงานไม่ครบ');
+
+    fillClassroomFields(ceDoc, {
+      score: null,
+      commentText: 'ส่งงานไม่ครบ',
+      commentFillMode: 'replace',
+    });
+    expect((ce.innerText || ce.textContent || '').trim()).toBe('ส่งงานไม่ครบ');
+  });
+});
+
+describe('Guards, fallbacks, partial fills, and student key detection', () => {
+  it('skips grade input and never writes "NaN" when score is NaN, Infinity, or null', () => {
+    const doc = createDoc(`
+      <div>
+        <input id="grade" type="text" aria-label="Grade" value="7" />
+        <span>/10</span>
+      </div>
+      <textarea id="comment" aria-label="Add private comment"></textarea>
+    `);
+    const gradeEl = doc.getElementById('grade') as HTMLInputElement;
+
+    for (const badScore of [Number.NaN, Number.POSITIVE_INFINITY, null]) {
+      const res = fillClassroomFields(doc, {
+        score: badScore,
+        commentText: 'อธิบาย f',
+        commentFillMode: 'replace',
+      });
+      expect(res.gradeFilled).toBe(false);
+      expect(res.gradeSkipped).toBe(true);
+      expect(res.commentFilled).toBe(true);
+      expect(gradeEl.value).toBe('7');
+      expect(gradeEl.value).not.toContain('NaN');
+    }
+  });
+
+  it('reports partial fill when only Grade input exists (no Private Comment box)', () => {
+    const doc = createDoc(`
+      <div>
+        <input id="grade" type="text" aria-label="คะแนน" />
+        <span>/10</span>
+      </div>
+    `);
+
+    const result = fillClassroomFields(doc, {
+      score: 9,
+      commentText: 'ยังไม่ใช้ for',
+      commentFillMode: 'replace',
+    });
+
+    expect(result).toMatchObject({
+      gradeFilled: true,
+      commentFilled: false,
+      gradeSkipped: false,
+      commentSkipped: false,
+      detectedMaxScore: 10,
+    });
+  });
+
+  it('finds unlabeled grade input via /N denominator proximity and comment via section heading', () => {
+    const doc = createDoc(`
+      <aside>
+        <input type="text" aria-label="Search" />
+        <div class="score-row">
+          <input id="prox-grade" type="text" />
+          <span>/20</span>
+        </div>
+        <section>
+          <h3>Private comments</h3>
+          <div id="sec-comment" role="textbox" contenteditable="true"></div>
+        </section>
+      </aside>
+    `);
+
+    expect(findGradeInput(doc)?.id).toBe('prox-grade');
+    expect(detectMaxScore(doc)).toBe(20);
+    expect(findPrivateCommentInput(doc)?.id).toBe('sec-comment');
+  });
+
+  it('skips empty comment text and ignores Thai class comment box', () => {
+    const doc = createDoc(`
+      <section>
+        <h3>ความคิดเห็นในชั้นเรียน</h3>
+        <textarea id="thai-class-comment" aria-label="เพิ่มความคิดเห็นในชั้นเรียน">existing class</textarea>
+      </section>
+      <section>
+        <h3>ความคิดเห็นส่วนตัว</h3>
+        <textarea id="thai-private-comment">เดิม</textarea>
+      </section>
+    `);
+
+    expect(findPrivateCommentInput(doc)?.id).toBe('thai-private-comment');
+
+    const res = fillClassroomFields(doc, {
+      score: null,
+      commentText: '   ',
+      commentFillMode: 'replace',
+    });
+    expect(res).toEqual({
+      gradeFilled: false,
+      commentFilled: false,
+      gradeSkipped: true,
+      commentSkipped: true,
+      detectedMaxScore: null,
+    });
+    expect((doc.getElementById('thai-private-comment') as HTMLTextAreaElement).value).toBe('เดิม');
+    expect((doc.getElementById('thai-class-comment') as HTMLTextAreaElement).value).toBe('existing class');
+  });
+
+  it('changes studentKey when URL token or selected student header changes, and returns null off Classroom', () => {
+    const doc = createDoc(`
+      <header><button aria-haspopup="listbox">Student A</button></header>
+      <input aria-label="Grade" /><span>/10</span>
+    `);
+
+    const key1 = detectStudentKey(doc, 'https://classroom.google.com/c/1/a/2/submissions/sub-1');
+    const key2 = detectStudentKey(doc, 'https://classroom.google.com/c/1/a/2/submissions/sub-2');
+    expect(key1).toBeTruthy();
+    expect(key2).toBeTruthy();
+    expect(key1).not.toBe(key2);
+
+    doc.querySelector('button')!.textContent = 'Student B';
+    const key3 = detectStudentKey(doc, 'https://classroom.google.com/c/1/a/2/submissions/sub-2');
+    expect(key3).not.toBe(key2);
+
+    expect(detectStudentKey(doc, 'https://example.com/c/1/a/2')).toBeNull();
+    expect(inspectClassroomPage(doc, 'https://example.com/').onClassroom).toBe(false);
+  });
+});
+
+describe('Content script controller (index.ts)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('handles PING_STATUS, FILL_CLASSROOM, and emits debounced CLASSROOM_STATE_UPDATED only on change', async () => {
+    const doc = createDoc(`
+      <header><button aria-haspopup="listbox">Student 1</button></header>
+      <div><input id="g" aria-label="Grade" /><span>/10</span></div>
+    `);
+    let currentHref = 'https://classroom.google.com/c/1/a/2/submissions/s1';
+
+    type Listener = (
+      msg: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (res: unknown) => void,
+    ) => void;
+    let registeredListener: Listener | null = null;
+    const sentEvents: RuntimeEvent[] = [];
+
+    const controller = initClassroomContentScript({
+      doc,
+      getHref: () => currentHref,
+      onMessageAddListener: (fn) => {
+        registeredListener = fn as Listener;
+      },
+      sendMessage: (evt) => {
+        sentEvents.push(evt as RuntimeEvent);
+        return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+      },
+      debounceMs: 300,
+    });
+
+    const pingResp = vi.fn();
+    registeredListener!({ type: 'PING_STATUS' }, null, pingResp);
+    expect(pingResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: false,
+        detectedMaxScore: 10,
+      }),
+    );
+
+    const fillResp = vi.fn();
+    registeredListener!(
+      {
+        type: 'FILL_CLASSROOM',
+        payload: { score: 8, commentText: 'test', commentFillMode: 'replace' },
+      },
+      null,
+      fillResp,
+    );
+    expect(fillResp).toHaveBeenCalledWith(
+      expect.objectContaining({ gradeFilled: true, commentFilled: false }),
+    );
+    expect((doc.getElementById('g') as HTMLInputElement).value).toBe('8');
+
+    // Mutate unrelated DOM node -> no status change -> no event emitted
+    const noise = doc.createElement('span');
+    noise.textContent = 'hover';
+    doc.body.appendChild(noise);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(sentEvents).toHaveLength(0);
+
+    // Change student header -> should emit 1 event after 300ms
+    doc.querySelector('button')!.textContent = 'Student 2';
+    await vi.advanceTimersByTimeAsync(350);
+    expect(sentEvents).toHaveLength(1);
+    expect(sentEvents[0].type).toBe('CLASSROOM_STATE_UPDATED');
+    expect(sentEvents[0].status.studentKey).toContain('Student 2');
+
+    // Change URL -> should emit another event
+    currentHref = 'https://classroom.google.com/c/1/a/2/submissions/s2';
+    doc.body.appendChild(doc.createElement('div'));
+    await vi.advanceTimersByTimeAsync(350);
+    expect(sentEvents).toHaveLength(2);
+
+    // Change URL without DOM mutation -> urlInterval (500ms) + debounce (300ms) catches it
+    currentHref = 'https://classroom.google.com/c/1/a/2/submissions/s3';
+    await vi.advanceTimersByTimeAsync(850);
+    expect(sentEvents).toHaveLength(3);
+    expect(sentEvents[2].status.studentKey).toContain('submissions/s3');
+
+    controller.cleanup();
+  });
+});
