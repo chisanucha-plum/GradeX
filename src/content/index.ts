@@ -91,8 +91,10 @@ export function initClassroomContentScript(
   });
 
   let lastHref = getHref();
-  let lastStatusKey = serializeStatus(inspectClassroomPage(doc, lastHref));
+  const initialStatus = inspectClassroomPage(doc, lastHref);
+  let lastStatusKey = serializeStatus(initialStatus);
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  emitRuntimeEvent(sendMessage, initialStatus);
 
   const flushStatusCheck = () => {
     debounceTimer = null;

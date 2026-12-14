@@ -460,6 +460,163 @@ describe('mergeGradingBank', () => {
     expect(webComment.assignmentId).toBe(webAssignment.id);
     expect(validateGradingBank(merged).ok).toBe(true);
   });
+
+  it('keeps colliding subject IDs with different names separate and remaps their assignments and comments cleanly', () => {
+    const existing: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        {
+          id: 'subj-1',
+          name: 'Python',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        {
+          id: 'asn-1',
+          subjectId: 'subj-1',
+          name: 'Lab Python 1',
+          order: 0,
+        },
+      ],
+      comments: [
+        {
+          id: 'cmt-subj-shared',
+          text: 'ใช้ snake_case',
+          scope: 'subject',
+          subjectId: 'subj-1',
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 0,
+        },
+      ],
+      preferences: createSeedGradingBank().preferences,
+    };
+
+    const incoming: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        {
+          id: 'subj-1',
+          name: 'Java',
+          defaultMaxScore: 20,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        {
+          id: 'asn-1',
+          subjectId: 'subj-1',
+          name: 'Lab Java 1',
+          order: 0,
+        },
+      ],
+      comments: [
+        {
+          id: 'cmt-subj-shared',
+          text: 'ตั้งชื่อคลาส PascalCase',
+          scope: 'subject',
+          subjectId: 'subj-1',
+          scoreMode: 'deduct',
+          scoreValue: 1,
+          order: 0,
+        },
+        {
+          id: 'cmt-asn-java',
+          text: 'ลืมปิด Scanner',
+          scope: 'assignment',
+          subjectId: 'subj-1',
+          assignmentId: 'asn-1',
+          scoreMode: 'deduct',
+          scoreValue: 2,
+          order: 0,
+        },
+      ],
+      preferences: createSeedGradingBank().preferences,
+    };
+
+    const merged = mergeGradingBank(existing, incoming);
+
+    expect(merged.subjects).toHaveLength(2);
+    const pythonSub = merged.subjects.find((s) => s.name === 'Python')!;
+    const javaSub = merged.subjects.find((s) => s.name === 'Java')!;
+    expect(pythonSub.id).toBe('subj-1');
+    expect(javaSub.id).not.toBe('subj-1');
+
+    expect(merged.assignments).toHaveLength(2);
+    const javaAsn = merged.assignments.find((a) => a.name === 'Lab Java 1')!;
+    expect(javaAsn.subjectId).toBe(javaSub.id);
+    expect(javaAsn.id).not.toBe('asn-1');
+
+    const javaSubComment = merged.comments.find((c) => c.text === 'ตั้งชื่อคลาส PascalCase')!;
+    expect(javaSubComment.subjectId).toBe(javaSub.id);
+    expect(javaSubComment.id).not.toBe('cmt-subj-shared');
+
+    const javaAsnComment = merged.comments.find((c) => c.text === 'ลืมปิด Scanner')!;
+    expect(javaAsnComment.subjectId).toBe(javaSub.id);
+    expect(javaAsnComment.assignmentId).toBe(javaAsn.id);
+
+    expect(validateGradingBank(merged).ok).toBe(true);
+  });
+
+  it('keeps distinct comments when IDs collide while deduplicating identical text/scope comments', () => {
+    const existing = createSeedGradingBank();
+    const existingGlobalId = existing.comments.find((c) => c.scope === 'global')!.id;
+
+    const incoming: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [],
+      assignments: [],
+      comments: [
+        // Colliding ID AND identical text/scope -> deduplicated (skipped)
+        {
+          id: existingGlobalId,
+          text: 'ส่งงานไม่ครบ',
+          scope: 'global',
+          scoreMode: 'deduct',
+          scoreValue: 5,
+          order: 0,
+        },
+        // Colliding ID with DIFFERENT text -> survives with fresh unique ID
+        {
+          id: 'cmt-1',
+          text: 'ไฟล์เปิดไม่ได้',
+          scope: 'global',
+          scoreMode: 'deduct',
+          scoreValue: 2,
+          order: 1,
+        },
+      ],
+      preferences: existing.preferences,
+    };
+
+    // Also place a pre-existing comment with id 'cmt-1' and different text
+    existing.comments.push({
+      id: 'cmt-1',
+      text: 'ชื่อไฟล์ไม่ตรงตามที่กำหนด',
+      scope: 'global',
+      scoreMode: 'deduct',
+      scoreValue: 1,
+      order: 1,
+    });
+
+    const merged = mergeGradingBank(existing, incoming);
+
+    const matchingIncomplete = merged.comments.filter((c) => c.text === 'ส่งงานไม่ครบ');
+    expect(matchingIncomplete).toHaveLength(1);
+    expect(matchingIncomplete[0].scoreValue).toBe(2);
+
+    const existingCmt1 = merged.comments.find((c) => c.text === 'ชื่อไฟล์ไม่ตรงตามที่กำหนด')!;
+    const incomingDistinct = merged.comments.find((c) => c.text === 'ไฟล์เปิดไม่ได้')!;
+    expect(existingCmt1.id).toBe('cmt-1');
+    expect(incomingDistinct).toBeDefined();
+    expect(incomingDistinct.id).not.toBe('cmt-1');
+
+    expect(validateGradingBank(merged).ok).toBe(true);
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {

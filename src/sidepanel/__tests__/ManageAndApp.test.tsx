@@ -278,8 +278,13 @@ describe('ManageTab & App integration', () => {
     expect(await screen.findByText('ลืมใช้ display: grid')).toBeInTheDocument();
     expect(await screen.findByText('แท็ก HTML ปิดไม่ครบ')).toBeInTheDocument();
 
-    // 3. Delete Subject Web Programming -> cascades assignments & scoped comments cleanly
+    // 3. Delete Subject Web Programming -> inline confirmation then cascades assignments & scoped comments cleanly
     await user.click(screen.getByRole('button', { name: 'ลบรายวิชา Web Programming' }));
+    const confirmDialog = screen.getByRole('alertdialog', {
+      name: 'ยืนยันการลบรายวิชา Web Programming',
+    });
+    expect(within(confirmDialog).getByText(/ยืนยันลบวิชานี้\?/)).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'ยืนยันลบ' }));
 
     await waitFor(() => {
       const bank = harness.store.gradingBank as GradingBankData;
@@ -893,5 +898,189 @@ describe('ManageTab & App integration', () => {
     expect(
       (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
     ).toBe('ตรวจสอบบรรทัดที่ 5');
+  });
+
+  it('requires inline 2-step confirmation for Subject delete (cancel preserves, confirm cascades without window.confirm)', async () => {
+    const user = userEvent.setup({ delay: null });
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const harness = makeTestHarness();
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByRole('tab', { name: 'ตรวจงาน' });
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+
+    // Click Delete -> shows inline confirmation; Subject still exists
+    await user.click(screen.getByRole('button', { name: 'ลบรายวิชา Python พื้นฐาน' }));
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'ยืนยันการลบรายวิชา Python พื้นฐาน',
+    });
+    expect(within(dialog).getByText(/ยืนยันลบวิชานี้\?/)).toBeInTheDocument();
+    expect((harness.store.gradingBank as GradingBankData).subjects).toHaveLength(1);
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    // Cancel keeps subject, assignment, and comments intact
+    await user.click(within(dialog).getByRole('button', { name: 'ยกเลิก' }));
+    expect(
+      screen.queryByRole('alertdialog', { name: 'ยืนยันการลบรายวิชา Python พื้นฐาน' }),
+    ).not.toBeInTheDocument();
+    expect((harness.store.gradingBank as GradingBankData).subjects).toHaveLength(1);
+    expect((harness.store.gradingBank as GradingBankData).assignments).toHaveLength(1);
+
+    // Confirm cascade-deletes subject + its assignment + subject/assignment comments, keeping global
+    await user.click(screen.getByRole('button', { name: 'ลบรายวิชา Python พื้นฐาน' }));
+    const dialog2 = screen.getByRole('alertdialog', {
+      name: 'ยืนยันการลบรายวิชา Python พื้นฐาน',
+    });
+    await user.click(within(dialog2).getByRole('button', { name: 'ยืนยันลบ' }));
+
+    await waitFor(() => {
+      const bank = harness.store.gradingBank as GradingBankData;
+      expect(bank.subjects).toHaveLength(0);
+      expect(bank.assignments).toHaveLength(0);
+      expect(bank.comments.map((c) => c.text)).toEqual(['ส่งงานไม่ครบ']);
+    });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('reverts AI draft back to persisted config and keeps Thai error notice when saveAiConfig rejects', async () => {
+    const user = userEvent.setup({ delay: null });
+    const harness = makeTestHarness({
+      aiConfig: {
+        ...createDefaultAiConfig(),
+        provider: 'gemini',
+        geminiApiKey: 'AIzaPersistedKey',
+      },
+    });
+    vi.spyOn(harness.storageClient, 'saveAiConfig').mockRejectedValue(
+      new Error('ไม่สามารถบันทึกการตั้งค่า AI ได้ (Quota)'),
+    );
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByRole('tab', { name: 'ตรวจงาน' });
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: 'ตั้งค่า AI' }));
+
+    // Switching provider fails to persist -> reverts draft back to 'gemini' & shows error notice
+    await user.click(screen.getByRole('button', { name: 'Local AI (Ollama / LM Studio)' }));
+    expect(await screen.findByTestId('ai-save-notice')).toHaveTextContent(
+      'ไม่สามารถบันทึกการตั้งค่า AI ได้ (Quota)',
+    );
+    expect(screen.getByRole('button', { name: 'Gemini API' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).value).toBe(
+      'AIzaPersistedKey',
+    );
+
+    // Editing Gemini API Key when write fails also reverts back to 'AIzaPersistedKey'
+    const apiKeyInput = screen.getByLabelText('Gemini API Key') as HTMLInputElement;
+    await user.type(apiKeyInput, 'X');
+    await waitFor(() => {
+      expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).value).toBe(
+        'AIzaPersistedKey',
+      );
+    });
+    expect(screen.getByTestId('ai-save-notice')).toHaveTextContent(
+      'ไม่สามารถบันทึกการตั้งค่า AI ได้ (Quota)',
+    );
+    expect((harness.store.aiConfig as AiConfig).geminiApiKey).toBe('AIzaPersistedKey');
+  });
+
+  it('serializes concurrent bank updates so a failed write never corrupts subsequent valid updates or merged imports', async () => {
+    const user = userEvent.setup({ delay: null });
+    const harness = makeTestHarness();
+    const originalSave = harness.storageClient.saveGradingBank.bind(harness.storageClient);
+
+    let rejectFirstWrite!: (reason?: unknown) => void;
+    let callCount = 0;
+    vi.spyOn(harness.storageClient, 'saveGradingBank').mockImplementation((nextBank) => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Promise<void>((_, reject) => {
+          rejectFirstWrite = reject;
+        });
+      }
+      return originalSave(nextBank);
+    });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByRole('tab', { name: 'ตรวจงาน' });
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+
+    // Mutation 1 (in-flight, will reject): add Subject "Failed Subject"
+    await user.click(screen.getByRole('button', { name: '+ เพิ่มรายวิชา' }));
+    await user.type(screen.getByLabelText('ชื่อรายวิชา'), 'Failed Subject');
+    await user.click(screen.getByRole('button', { name: 'เพิ่มรายวิชา' }));
+
+    // Mutation 2 (queued concurrently before Mutation 1 rejects): switch to General & change separator to 'comma'
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.selectOptions(screen.getByLabelText('รูปแบบตัวคั่นคอมเมนต์'), 'comma');
+
+    // Mutation 3 (queued concurrently): quick-add / merge import while Mutation 2 commits
+    const importExtra: GradingBankData = {
+      ...createSeedGradingBank(),
+      subjects: [
+        {
+          id: 'subj-concurrent',
+          name: 'Concurrent Subject',
+          defaultMaxScore: 30,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+      assignments: [],
+      comments: [],
+    };
+    await user.upload(
+      screen.getByLabelText('เลือกไฟล์ JSON สำรองข้อมูล') as HTMLInputElement,
+      new File([serializeGradingBankExport(importExtra)], 'concurrent.json', {
+        type: 'application/json',
+      }),
+    );
+
+    // Reject Mutation 1 now; queued Mutation 2 (separator='comma') & Mutation 3 (merge) run cleanly
+    await act(async () => {
+      rejectFirstWrite(new Error('Disk full'));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      const bank = harness.store.gradingBank as GradingBankData;
+      expect(bank.subjects.map((s) => s.name)).toEqual([
+        'Python พื้นฐาน',
+        'Concurrent Subject',
+      ]);
+      expect(bank.subjects.some((s) => s.name === 'Failed Subject')).toBe(false);
+      expect(bank.preferences.separator).toBe('comma');
+    });
   });
 });

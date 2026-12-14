@@ -534,6 +534,10 @@ function ensureUniqueId(baseId: string, usedIds: Set<string>): string {
   return `${baseId}-${suffix}`;
 }
 
+function normalizeKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 function commentSignature(comment: CommentItem): string {
   return [
     comment.scope,
@@ -554,30 +558,29 @@ export function mergeGradingBank(
   const base = sanitizeGradingBank(existing);
   const subjects = [...base.subjects];
   const subjectIds = new Set(subjects.map((s) => s.id));
-  const subjectByName = new Map(subjects.map((s) => [s.name.trim().toLowerCase(), s.id]));
+  const subjectByName = new Map(subjects.map((s) => [normalizeKey(s.name), s.id]));
   const subjectIdRemap = new Map<string, string>();
 
   for (const incSub of incoming.subjects) {
-    if (subjectIds.has(incSub.id)) {
-      subjectIdRemap.set(incSub.id, incSub.id);
-      continue;
-    }
-    const existingNameMatchId = subjectByName.get(incSub.name.trim().toLowerCase());
+    const existingNameMatchId = subjectByName.get(normalizeKey(incSub.name));
     if (existingNameMatchId !== undefined) {
       subjectIdRemap.set(incSub.id, existingNameMatchId);
       continue;
     }
-    const cloned = cloneSubject(incSub);
+
+    const nextId = ensureUniqueId(incSub.id, subjectIds);
+    const cloned = cloneSubject({ ...incSub, id: nextId });
     subjects.push(cloned);
     subjectIds.add(cloned.id);
-    subjectByName.set(cloned.name.trim().toLowerCase(), cloned.id);
+    subjectByName.set(normalizeKey(cloned.name), cloned.id);
     subjectIdRemap.set(incSub.id, cloned.id);
   }
 
   const assignments = [...base.assignments];
   const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+  const usedAssignmentIds = new Set(assignmentMap.keys());
   const assignmentByKey = new Map(
-    assignments.map((a) => [`${a.subjectId}\0${a.name.trim().toLowerCase()}`, a.id]),
+    assignments.map((a) => [`${a.subjectId}\0${normalizeKey(a.name)}`, a.id]),
   );
   const assignmentIdRemap = new Map<string, string>();
 
@@ -587,26 +590,19 @@ export function mergeGradingBank(
       continue;
     }
 
-    const existingSameId = assignmentMap.get(incAsn.id);
-    if (existingSameId && existingSameId.subjectId === resolvedSubjectId) {
-      assignmentIdRemap.set(incAsn.id, existingSameId.id);
-      continue;
-    }
-
-    const existingNameMatchId = assignmentByKey.get(
-      `${resolvedSubjectId}\0${incAsn.name.trim().toLowerCase()}`,
-    );
+    const asnKey = `${resolvedSubjectId}\0${normalizeKey(incAsn.name)}`;
+    const existingNameMatchId = assignmentByKey.get(asnKey);
     if (existingNameMatchId !== undefined) {
       assignmentIdRemap.set(incAsn.id, existingNameMatchId);
       continue;
     }
 
-    const usedAssignmentIds = new Set(assignmentMap.keys());
     const nextId = ensureUniqueId(incAsn.id, usedAssignmentIds);
     const cloned = cloneAssignment({ ...incAsn, id: nextId }, resolvedSubjectId);
     assignments.push(cloned);
+    usedAssignmentIds.add(cloned.id);
     assignmentMap.set(cloned.id, cloned);
-    assignmentByKey.set(`${resolvedSubjectId}\0${cloned.name.trim().toLowerCase()}`, cloned.id);
+    assignmentByKey.set(asnKey, cloned.id);
     assignmentIdRemap.set(incAsn.id, cloned.id);
   }
 
@@ -615,10 +611,6 @@ export function mergeGradingBank(
   const commentSignatures = new Set(comments.map(commentSignature));
 
   for (const incCmt of incoming.comments) {
-    if (commentIds.has(incCmt.id)) {
-      continue;
-    }
-
     const resolvedSubjectId =
       incCmt.scope === 'global'
         ? undefined
@@ -644,14 +636,16 @@ export function mergeGradingBank(
       }
     }
 
-    const cloned = cloneComment(incCmt, resolvedSubjectId, resolvedAssignmentId);
-    const sig = commentSignature(cloned);
+    const remapped = cloneComment(incCmt, resolvedSubjectId, resolvedAssignmentId);
+    const sig = commentSignature(remapped);
     if (commentSignatures.has(sig)) {
       continue;
     }
 
-    comments.push(cloned);
-    commentIds.add(cloned.id);
+    const nextId = ensureUniqueId(remapped.id, commentIds);
+    const finalComment = nextId === remapped.id ? remapped : { ...remapped, id: nextId };
+    comments.push(finalComment);
+    commentIds.add(finalComment.id);
     commentSignatures.add(sig);
   }
 

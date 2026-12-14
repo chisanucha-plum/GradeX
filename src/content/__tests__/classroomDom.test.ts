@@ -451,6 +451,19 @@ describe('Content script controller (index.ts)', () => {
       debounceMs: 300,
     });
 
+    // Emits initial CLASSROOM_STATE_UPDATED right on startup so open Side Panel clears needsRefresh
+    expect(sentEvents).toHaveLength(1);
+    expect(sentEvents[0]).toEqual({
+      type: 'CLASSROOM_STATE_UPDATED',
+      status: expect.objectContaining({
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: false,
+        detectedMaxScore: 10,
+      }),
+    });
+    expect(sentEvents[0].status.needsRefresh).toBeUndefined();
+
     const pingResp = vi.fn();
     registeredListener!({ type: 'PING_STATUS' }, null, pingResp);
     expect(pingResp).toHaveBeenCalledWith(
@@ -476,31 +489,31 @@ describe('Content script controller (index.ts)', () => {
     );
     expect((doc.getElementById('g') as HTMLInputElement).value).toBe('8');
 
-    // Mutate unrelated DOM node -> no status change -> no event emitted
+    // Mutate unrelated DOM node -> no status change -> no extra event emitted
     const noise = doc.createElement('span');
     noise.textContent = 'hover';
     doc.body.appendChild(noise);
     await vi.advanceTimersByTimeAsync(350);
-    expect(sentEvents).toHaveLength(0);
+    expect(sentEvents).toHaveLength(1);
 
-    // Change student header -> should emit 1 event after 300ms
+    // Change student header -> should emit 1 new event after 300ms
     doc.querySelector('button')!.textContent = 'Student 2';
     await vi.advanceTimersByTimeAsync(350);
-    expect(sentEvents).toHaveLength(1);
-    expect(sentEvents[0].type).toBe('CLASSROOM_STATE_UPDATED');
-    expect(sentEvents[0].status.studentKey).toContain('Student 2');
+    expect(sentEvents).toHaveLength(2);
+    expect(sentEvents[1].type).toBe('CLASSROOM_STATE_UPDATED');
+    expect(sentEvents[1].status.studentKey).toContain('Student 2');
 
     // Change URL -> should emit another event
     currentHref = 'https://classroom.google.com/c/1/a/2/submissions/s2';
     doc.body.appendChild(doc.createElement('div'));
     await vi.advanceTimersByTimeAsync(350);
-    expect(sentEvents).toHaveLength(2);
+    expect(sentEvents).toHaveLength(3);
 
     // Change URL without DOM mutation -> urlInterval (500ms) + debounce (300ms) catches it
     currentHref = 'https://classroom.google.com/c/1/a/2/submissions/s3';
     await vi.advanceTimersByTimeAsync(850);
-    expect(sentEvents).toHaveLength(3);
-    expect(sentEvents[2].status.studentKey).toContain('submissions/s3');
+    expect(sentEvents).toHaveLength(4);
+    expect(sentEvents[3].status.studentKey).toContain('submissions/s3');
 
     controller.cleanup();
   });

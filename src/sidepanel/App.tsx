@@ -197,8 +197,11 @@ export function App({
     return run;
   };
 
-  const persistBank = async (nextBank: GradingBankData): Promise<void> => {
-    await enqueueBankUpdate(() => nextBank);
+  const persistBank = async (
+    updater: GradingBankData | ((current: GradingBankData) => GradingBankData),
+  ): Promise<void> => {
+    const transform = typeof updater === 'function' ? updater : () => updater;
+    await enqueueBankUpdate(transform);
   };
 
   const persistAiConfig = (nextConfig: AiConfig): Promise<void> => {

@@ -26,13 +26,14 @@ import {
 } from '../../core/types';
 
 export type ManageSubView = 'bank' | 'ai' | 'general';
+export type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
 
 export interface ManageTabProps {
   bank: GradingBankData;
   aiConfig: AiConfig;
   subView?: ManageSubView;
   onSubViewChange?: (view: ManageSubView) => void;
-  onUpdateBank: (nextBank: GradingBankData) => void | Promise<void>;
+  onUpdateBank: (updater: BankUpdater) => void | Promise<void>;
   onUpdateAiConfig: (nextConfig: AiConfig) => void | Promise<void>;
   onTestAiConnection: (config: AiConfig) => Promise<AiConnectionTestResult>;
   onDownloadJson?: (filename: string, content: string) => void;
@@ -175,7 +176,7 @@ function arraysEqual(a: number[], b: number[]): boolean {
 
 interface BankManagerSectionProps {
   bank: GradingBankData;
-  onUpdateBank: (nextBank: GradingBankData) => void | Promise<void>;
+  onUpdateBank: (updater: BankUpdater) => void | Promise<void>;
 }
 
 function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
@@ -225,33 +226,18 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
   }, [activeAssignment?.id, selectedAssignmentId]);
 
   const [bankError, setBankError] = useState<string | null>(null);
-  const bankRef = useRef(bank);
-  bankRef.current = bank;
-  const latestBankRef = useRef(bank);
-  const pendingWritesRef = useRef(0);
-  if (pendingWritesRef.current === 0) {
-    latestBankRef.current = bank;
-  }
+  const [confirmDeleteSubjectId, setConfirmDeleteSubjectId] = useState<string | null>(null);
 
   const applyBankMutation = async (
     buildNext: (current: GradingBankData) => GradingBankData,
     onSuccess?: () => void,
   ): Promise<void> => {
-    const nextBank = buildNext(latestBankRef.current);
-    latestBankRef.current = nextBank;
-    pendingWritesRef.current += 1;
     try {
-      await onUpdateBank(nextBank);
+      await onUpdateBank(buildNext);
       setBankError(null);
       onSuccess?.();
     } catch (err) {
-      latestBankRef.current = bankRef.current;
       setBankError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลได้');
-    } finally {
-      pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
-      if (pendingWritesRef.current === 0) {
-        latestBankRef.current = bankRef.current;
-      }
     }
   };
 
@@ -348,26 +334,31 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     }
 
     const rubric = newSubRubric.trim();
-    const current = latestBankRef.current;
-    const nextSubject: Subject = {
-      id: createUniqueId(
-        'subj',
-        current.subjects.map((s) => s.id),
-      ),
-      name,
-      defaultMaxScore: max,
-      defaultScoringBase: newSubBase,
-      ...(rubric ? { rubricContext: rubric } : {}),
-      order: nextOrderInList(current.subjects),
-    };
+    let createdSubjectId = '';
 
     void applyBankMutation(
-      (curr) => ({
-        ...curr,
-        subjects: [...curr.subjects, nextSubject],
-      }),
+      (curr) => {
+        const nextSubject: Subject = {
+          id: createUniqueId(
+            'subj',
+            curr.subjects.map((s) => s.id),
+          ),
+          name,
+          defaultMaxScore: max,
+          defaultScoringBase: newSubBase,
+          ...(rubric ? { rubricContext: rubric } : {}),
+          order: nextOrderInList(curr.subjects),
+        };
+        createdSubjectId = nextSubject.id;
+        return {
+          ...curr,
+          subjects: [...curr.subjects, nextSubject],
+        };
+      },
       () => {
-        setSelectedSubjectId(nextSubject.id);
+        if (createdSubjectId) {
+          setSelectedSubjectId(createdSubjectId);
+        }
         setSelectedAssignmentId(undefined);
         setNewSubName('');
         setNewSubMax('10');
@@ -379,6 +370,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
   };
 
   const startEditSubject = (subject: Subject) => {
+    setConfirmDeleteSubjectId(null);
     setEditingSubjectId(subject.id);
     setEditSubName(subject.name);
     setEditSubMax(String(subject.defaultMaxScore));
@@ -421,10 +413,11 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     );
   };
 
-  const handleDeleteSubject = (subjectId: string) => {
+  const handleConfirmDeleteSubject = (subjectId: string) => {
     void applyBankMutation(
       (curr) => deleteSubjectCascade(curr, subjectId),
       () => {
+        setConfirmDeleteSubjectId((prev) => (prev === subjectId ? null : prev));
         if (editingSubjectId === subjectId) {
           setEditingSubjectId(null);
         }
@@ -447,30 +440,36 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     }
 
     const rubric = newAsnRubric.trim();
-    const current = latestBankRef.current;
-    const currentSubjectAssignments = current.assignments.filter(
-      (a) => a.subjectId === activeSubject.id,
-    );
-    const nextAssignment: Assignment = {
-      id: createUniqueId(
-        'assign',
-        current.assignments.map((a) => a.id),
-      ),
-      subjectId: activeSubject.id,
-      name,
-      ...(maxParsed !== undefined && maxParsed !== null ? { maxScore: maxParsed } : {}),
-      ...(newAsnBase ? { scoringBase: newAsnBase } : {}),
-      ...(rubric ? { rubricContext: rubric } : {}),
-      order: nextOrderInList(currentSubjectAssignments),
-    };
+    const subjectId = activeSubject.id;
+    let createdAssignmentId = '';
 
     void applyBankMutation(
-      (curr) => ({
-        ...curr,
-        assignments: [...curr.assignments, nextAssignment],
-      }),
+      (curr) => {
+        const currentSubjectAssignments = curr.assignments.filter(
+          (a) => a.subjectId === subjectId,
+        );
+        const nextAssignment: Assignment = {
+          id: createUniqueId(
+            'assign',
+            curr.assignments.map((a) => a.id),
+          ),
+          subjectId,
+          name,
+          ...(maxParsed !== undefined && maxParsed !== null ? { maxScore: maxParsed } : {}),
+          ...(newAsnBase ? { scoringBase: newAsnBase } : {}),
+          ...(rubric ? { rubricContext: rubric } : {}),
+          order: nextOrderInList(currentSubjectAssignments),
+        };
+        createdAssignmentId = nextAssignment.id;
+        return {
+          ...curr,
+          assignments: [...curr.assignments, nextAssignment],
+        };
+      },
       () => {
-        setSelectedAssignmentId(nextAssignment.id);
+        if (createdAssignmentId) {
+          setSelectedAssignmentId(createdAssignmentId);
+        }
         setNewAsnName('');
         setNewAsnMax('');
         setNewAsnBase('');
@@ -551,34 +550,36 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     const scope = effectiveNewCommentScope;
     const subjectId = scope === 'global' ? undefined : activeSubject?.id;
     const assignmentId = scope === 'assignment' ? activeAssignment?.id : undefined;
-
-    const current = latestBankRef.current;
-    const bucket = current.comments.filter((c) => {
-      if (c.scope !== scope) return false;
-      if (scope === 'global') return true;
-      if (scope === 'subject') return c.subjectId === subjectId;
-      return c.subjectId === subjectId && c.assignmentId === assignmentId;
-    });
-
-    const nextComment: CommentItem = {
-      id: createUniqueId(
-        'cmt',
-        current.comments.map((c) => c.id),
-      ),
-      text,
-      scope,
-      ...(subjectId !== undefined ? { subjectId } : {}),
-      ...(assignmentId !== undefined ? { assignmentId } : {}),
-      scoreMode: newCmtMode,
-      scoreValue: val,
-      order: nextOrderInList(bucket),
-    };
+    const scoreMode = newCmtMode;
 
     void applyBankMutation(
-      (curr) => ({
-        ...curr,
-        comments: [...curr.comments, nextComment],
-      }),
+      (curr) => {
+        const bucket = curr.comments.filter((c) => {
+          if (c.scope !== scope) return false;
+          if (scope === 'global') return true;
+          if (scope === 'subject') return c.subjectId === subjectId;
+          return c.subjectId === subjectId && c.assignmentId === assignmentId;
+        });
+
+        const nextComment: CommentItem = {
+          id: createUniqueId(
+            'cmt',
+            curr.comments.map((c) => c.id),
+          ),
+          text,
+          scope,
+          ...(subjectId !== undefined ? { subjectId } : {}),
+          ...(assignmentId !== undefined ? { assignmentId } : {}),
+          scoreMode,
+          scoreValue: val,
+          order: nextOrderInList(bucket),
+        };
+
+        return {
+          ...curr,
+          comments: [...curr.comments, nextComment],
+        };
+      },
       () => {
         setNewCmtText('');
         setNewCmtValue('1');
@@ -860,12 +861,41 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         type="button"
                         className="btn btn-danger btn-sm"
                         aria-label={`ลบรายวิชา ${subject.name}`}
-                        onClick={() => handleDeleteSubject(subject.id)}
+                        onClick={() => setConfirmDeleteSubjectId(subject.id)}
                       >
                         ลบ
                       </button>
                     </div>
                   </div>
+
+                  {confirmDeleteSubjectId === subject.id ? (
+                    <div
+                      className="confirm-box"
+                      role="alertdialog"
+                      aria-label={`ยืนยันการลบรายวิชา ${subject.name}`}
+                    >
+                      <span>
+                        ยืนยันลบวิชานี้? ใบงานและคอมเมนต์ทั้งหมดในรายวิชา &ldquo;{subject.name}
+                        &rdquo; จะถูกลบด้วย
+                      </span>
+                      <div className="manage-form-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setConfirmDeleteSubjectId(null)}
+                        >
+                          ยกเลิก
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleConfirmDeleteSubject(subject.id)}
+                        >
+                          ยืนยันลบ
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
 
                   {isEditing ? (
                     <form
@@ -1526,6 +1556,8 @@ function AiSettingsSection({
   const [draft, setDraft] = useState<AiConfig>(aiConfig);
   const draftRef = useRef<AiConfig>(draft);
   draftRef.current = draft;
+  const aiConfigRef = useRef<AiConfig>(aiConfig);
+  aiConfigRef.current = aiConfig;
 
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -1550,18 +1582,25 @@ function AiSettingsSection({
 
   const persistConfig = async (next: AiConfig, showSuccessNotice: boolean): Promise<void> => {
     pendingWritesRef.current += 1;
+    let failed = false;
     try {
       await onUpdateAiConfig(next);
       setSaveNotice(
         showSuccessNotice ? { message: 'บันทึกการตั้งค่า AI แล้ว', tone: 'success' } : null,
       );
     } catch (err) {
+      failed = true;
       setSaveNotice({
         message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่า AI ได้',
         tone: 'error',
       });
     } finally {
       pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+      if (failed && pendingWritesRef.current === 0) {
+        const persisted = aiConfigRef.current;
+        draftRef.current = persisted;
+        setDraft(persisted);
+      }
     }
   };
 
@@ -1773,7 +1812,7 @@ function AiSettingsSection({
 
 interface GeneralBackupSectionProps {
   bank: GradingBankData;
-  onUpdateBank: (nextBank: GradingBankData) => void | Promise<void>;
+  onUpdateBank: (updater: BankUpdater) => void | Promise<void>;
   onDownloadJson?: (filename: string, content: string) => void;
 }
 
@@ -1795,14 +1834,14 @@ function GeneralBackupSection({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const bankRef = useRef(bank);
   bankRef.current = bank;
-  const latestBankRef = useRef(bank);
-  const pendingWritesRef = useRef(0);
-  if (pendingWritesRef.current === 0) {
-    latestBankRef.current = bank;
+  const pendingQuickScoreWritesRef = useRef(0);
+  const lastDispatchedQuickScoresRef = useRef<number[]>(bank.preferences.quickScores);
+  if (pendingQuickScoreWritesRef.current === 0) {
+    lastDispatchedQuickScoresRef.current = bank.preferences.quickScores;
   }
 
   useEffect(() => {
-    if (pendingWritesRef.current > 0) return;
+    if (pendingQuickScoreWritesRef.current > 0) return;
     const parsedDraft = parseQuickScoresInput(quickScoresDraftRef.current);
     if (!arraysEqual(parsedDraft, bank.preferences.quickScores)) {
       const formatted = bank.preferences.quickScores.join(', ');
@@ -1811,30 +1850,42 @@ function GeneralBackupSection({
     }
   }, [bank.preferences.quickScores]);
 
-  const updatePreferences = (patch: Partial<GradingBankData['preferences']>) => {
-    const current = latestBankRef.current;
-    const nextBank: GradingBankData = {
-      ...current,
-      preferences: {
-        ...current.preferences,
-        ...patch,
-      },
-    };
-    latestBankRef.current = nextBank;
-    pendingWritesRef.current += 1;
+  const updatePreferences = (
+    patch: Partial<GradingBankData['preferences']>,
+    isQuickScoresUpdate = false,
+  ) => {
+    if (isQuickScoresUpdate) {
+      pendingQuickScoreWritesRef.current += 1;
+    }
     void (async () => {
+      let failed = false;
       try {
-        await onUpdateBank(nextBank);
+        await onUpdateBank((curr) => ({
+          ...curr,
+          preferences: {
+            ...curr.preferences,
+            ...patch,
+          },
+        }));
       } catch (err) {
-        latestBankRef.current = bankRef.current;
+        failed = true;
         setBackupNotice({
           message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่าได้',
           tone: 'error',
         });
       } finally {
-        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
-        if (pendingWritesRef.current === 0) {
-          latestBankRef.current = bankRef.current;
+        if (isQuickScoresUpdate) {
+          pendingQuickScoreWritesRef.current = Math.max(
+            0,
+            pendingQuickScoreWritesRef.current - 1,
+          );
+          if (failed && pendingQuickScoreWritesRef.current === 0) {
+            const persisted = bankRef.current.preferences.quickScores;
+            lastDispatchedQuickScoresRef.current = persisted;
+            const formatted = persisted.join(', ');
+            quickScoresDraftRef.current = formatted;
+            setQuickScoresDraft(formatted);
+          }
         }
       }
     })();
@@ -1844,8 +1895,9 @@ function GeneralBackupSection({
     quickScoresDraftRef.current = raw;
     setQuickScoresDraft(raw);
     const parsed = parseQuickScoresInput(raw);
-    if (!arraysEqual(parsed, latestBankRef.current.preferences.quickScores)) {
-      updatePreferences({ quickScores: parsed });
+    if (!arraysEqual(parsed, lastDispatchedQuickScoresRef.current)) {
+      lastDispatchedQuickScoresRef.current = parsed;
+      updatePreferences({ quickScores: parsed }, true);
     }
   };
 
@@ -1854,8 +1906,9 @@ function GeneralBackupSection({
     const formatted = parsed.join(', ');
     quickScoresDraftRef.current = formatted;
     setQuickScoresDraft(formatted);
-    if (!arraysEqual(parsed, latestBankRef.current.preferences.quickScores)) {
-      updatePreferences({ quickScores: parsed });
+    if (!arraysEqual(parsed, lastDispatchedQuickScoresRef.current)) {
+      lastDispatchedQuickScoresRef.current = parsed;
+      updatePreferences({ quickScores: parsed }, true);
     }
   };
 
@@ -1905,20 +1958,20 @@ function GeneralBackupSection({
       return;
     }
 
-    const nextBank =
-      importMode === 'merge' ? mergeGradingBank(bank, validation.data) : validation.data;
+    const importedData = validation.data;
+    const mode = importMode;
     try {
-      await onUpdateBank(nextBank);
-      latestBankRef.current = nextBank;
+      await onUpdateBank((curr) =>
+        mode === 'merge' ? mergeGradingBank(curr, importedData) : importedData,
+      );
       setBackupNotice({
         message:
-          importMode === 'merge'
+          mode === 'merge'
             ? 'นำเข้าและผสานข้อมูลสำเร็จ (Merge)'
             : 'นำเข้าและแทนที่ข้อมูลทั้งหมดสำเร็จ (Replace)',
         tone: 'success',
       });
     } catch (err) {
-      latestBankRef.current = bankRef.current;
       setBackupNotice({
         message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลที่นำเข้าได้',
         tone: 'error',
@@ -1927,17 +1980,14 @@ function GeneralBackupSection({
   };
 
   const handleConfirmResetSeed = async () => {
-    const seed = createSeedGradingBank();
     try {
-      await onUpdateBank(seed);
-      latestBankRef.current = seed;
+      await onUpdateBank(() => createSeedGradingBank());
       setConfirmResetOpen(false);
       setBackupNotice({
         message: 'รีเซ็ตข้อมูลเป็นชุดตัวอย่างเริ่มต้นเรียบร้อยแล้ว',
         tone: 'success',
       });
     } catch (err) {
-      latestBankRef.current = bankRef.current;
       setBackupNotice({
         message: err instanceof Error ? err.message : 'ไม่สามารถรีเซ็ตข้อมูลได้',
         tone: 'error',

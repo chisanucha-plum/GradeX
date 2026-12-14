@@ -21,6 +21,7 @@ export interface ChromeTabLike {
   id?: number;
   url?: string;
   windowId?: number;
+  active?: boolean;
 }
 
 export interface ChromeLike {
@@ -31,11 +32,30 @@ export interface ChromeLike {
       windowId: number | undefined,
       options: { format: 'png' | 'jpeg'; quality?: number },
     ): Promise<string>;
+    onActivated?: {
+      addListener(callback: (activeInfo: { tabId: number; windowId: number }) => void): void;
+    };
+    onUpdated?: {
+      addListener(
+        callback: (
+          tabId: number,
+          changeInfo: { status?: string; url?: string },
+          tab: ChromeTabLike,
+        ) => void,
+      ): void;
+    };
+  };
+  windows?: {
+    WINDOW_ID_NONE?: number;
+    onFocusChanged?: {
+      addListener(callback: (windowId: number) => void): void;
+    };
   };
   sidePanel?: {
     setPanelBehavior(behavior: { openPanelOnActionClick?: boolean }): Promise<void>;
   };
   runtime?: {
+    sendMessage?(message: unknown): Promise<unknown> | void;
     onMessage?: {
       addListener(
         callback: (
@@ -240,8 +260,48 @@ export async function handleRuntimeRequest(
   }
 }
 
+const pushSeqByApi = new WeakMap<ChromeLike, number>();
+
 /**
- * Configures Side Panel action behavior and registers the async runtime message listener.
+ * Queries the active tab's Classroom readiness and pushes `CLASSROOM_STATE_UPDATED`
+ * to an open Side Panel, ignoring harmless disconnect errors when no panel is open.
+ */
+export async function pushActiveTabStatus(chromeApi?: ChromeLike): Promise<void> {
+  const api = resolveChromeApi(chromeApi);
+  const seq = (pushSeqByApi.get(api) ?? 0) + 1;
+  pushSeqByApi.set(api, seq);
+
+  let status: ClassroomStatus;
+  try {
+    status = (await handleRuntimeRequest(
+      { type: 'GET_CLASSROOM_STATUS' },
+      api,
+    )) as ClassroomStatus;
+  } catch {
+    status = defaultOfflineStatus();
+  }
+
+  if (pushSeqByApi.get(api) !== seq) {
+    return;
+  }
+
+  try {
+    const maybePromise = api.runtime?.sendMessage?.({
+      type: 'CLASSROOM_STATE_UPDATED',
+      status,
+    });
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+      (maybePromise as Promise<unknown>).catch(() => {
+        // Side Panel may be closed ("Receiving end does not exist"); ignore harmlessly.
+      });
+    }
+  } catch {
+    // Ignore synchronous runtime disconnect errors when Side Panel is closed.
+  }
+}
+
+/**
+ * Configures Side Panel action behavior and registers runtime, tab, and window listeners.
  */
 export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
   const api = chromeApi ?? (typeof chrome !== 'undefined' ? chrome : undefined);
@@ -272,6 +332,27 @@ export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
         sendResponse(undefined);
       });
     return true;
+  });
+
+  api.tabs?.onActivated?.addListener(() => {
+    void pushActiveTabStatus(api);
+  });
+
+  api.tabs?.onUpdated?.addListener((_tabId, changeInfo, tab) => {
+    if (
+      tab?.active === true &&
+      (changeInfo?.status === 'complete' || typeof changeInfo?.url === 'string')
+    ) {
+      void pushActiveTabStatus(api);
+    }
+  });
+
+  api.windows?.onFocusChanged?.addListener((windowId) => {
+    const windowIdNone = api.windows?.WINDOW_ID_NONE ?? -1;
+    if (windowId === windowIdNone || windowId === -1) {
+      return;
+    }
+    void pushActiveTabStatus(api);
   });
 }
 

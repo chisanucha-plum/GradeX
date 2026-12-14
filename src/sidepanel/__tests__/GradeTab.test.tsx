@@ -674,4 +674,134 @@ describe('GradeTab', () => {
     });
     expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
   });
+
+  it('ignores stale onQuickAddComment resolution after resetSignal and clears saving state', async () => {
+    const user = userEvent.setup();
+    let resolveQuickAdd!: (value: CommentItem) => void;
+    const pendingQuickAdd = new Promise<CommentItem>((resolve) => {
+      resolveQuickAdd = resolve;
+    });
+
+    const props = makeProps({
+      onQuickAddComment: vi.fn().mockReturnValue(pendingQuickAdd),
+    });
+
+    const { rerender } = render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: '+ เพิ่มด่วน' }));
+    await user.type(screen.getByLabelText('ข้อความคอมเมนต์ใหม่'), 'คอมเมนต์นักเรียนคนแรก');
+    await user.click(screen.getByRole('button', { name: 'บันทึกและเลือก' }));
+
+    expect(screen.getByRole('button', { name: 'กำลังบันทึก...' })).toBeDisabled();
+
+    // Switch student before onQuickAddComment resolves
+    rerender(
+      <GradeTab
+        {...props}
+        resetSignal={1}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-2' })}
+      />,
+    );
+
+    // Saving state must be cleared immediately on student switch
+    expect(screen.getByRole('button', { name: 'บันทึกและเลือก' })).toBeEnabled();
+
+    const lateComment: CommentItem = {
+      id: 'cmt-quick-late',
+      text: 'คอมเมนต์นักเรียนคนแรก',
+      scope: 'assignment',
+      subjectId: 'subj-python-basics',
+      assignmentId: 'assign-python-string-loop',
+      scoreMode: 'deduct',
+      scoreValue: 2,
+      order: 99,
+    };
+
+    await act(async () => {
+      resolveQuickAdd(lateComment);
+      await Promise.resolve();
+    });
+
+    // Must NOT check or add the stale comment onto Student 2, nor alter score/preview
+    expect(screen.queryByRole('checkbox', { name: /คอมเมนต์นักเรียนคนแรก/ })).not.toBeInTheDocument();
+    const checkedBoxes = screen
+      .getAllByRole('checkbox')
+      .filter((el) => (el as HTMLInputElement).checked);
+    expect(checkedBoxes).toHaveLength(0);
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+      '',
+    );
+  });
+
+  it('keeps attachment count accurate after removal + capture and never exceeds 5 on concurrent capture/paste', async () => {
+    const user = userEvent.setup();
+    let resolveCapture!: (value: CaptureTabResult) => void;
+    const onCaptureTab = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<CaptureTabResult>((resolve) => {
+            resolveCapture = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        ok: true,
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        mimeType: 'image/png',
+      });
+
+    const props = makeProps({ onCaptureTab });
+    render(<GradeTab {...props} />);
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+
+    // Upload 4 files first (count = 4)
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    const files = [1, 2, 3, 4].map(
+      (n) => new File([`print(${n})`], `file${n}.py`, { type: 'text/x-python' }),
+    );
+    await user.upload(fileInput, files);
+    await screen.findByTestId('attachment-chip-3');
+
+    // Start tab capture while count is 4
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
+    expect(screen.getByRole('button', { name: 'กำลังแคปหน้าจอ...' })).toBeDisabled();
+
+    // While capture is in-flight, paste a 5th image -> count reaches 5
+    const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'paste5.png', {
+      type: 'image/png',
+    });
+    fireEvent.paste(screen.getByTestId('ai-assist-section'), {
+      clipboardData: {
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => pasteFile }],
+        files: [pasteFile],
+      },
+    });
+    await screen.findByText('paste5.png');
+
+    // In-flight capture now resolves -> must NOT exceed 5 attachments, shows max-count error
+    await act(async () => {
+      resolveCapture({
+        ok: true,
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        mimeType: 'image/png',
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('5 ไฟล์')).toBeInTheDocument();
+    expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('แนบไฟล์ได้สูงสุด 5 ไฟล์ต่อครั้ง');
+
+    // Remove 1 attachment -> count drops to 4 -> immediate capture succeeds and brings count back to 5
+    await user.click(screen.getByRole('button', { name: /ลบไฟล์ file1\.py/ }));
+    expect(screen.queryByText('file1.py')).not.toBeInTheDocument();
+    expect(screen.getByText('4 ไฟล์')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
+    expect(await screen.findByText(/screenshot\.png/)).toBeInTheDocument();
+    expect(screen.getByText('5 ไฟล์')).toBeInTheDocument();
+    expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
+  });
 });

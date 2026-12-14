@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ClassroomStatus, FillClassroomPayload, FillResult } from '../../core/types';
 import {
   handleRuntimeRequest,
+  pushActiveTabStatus,
   registerBackgroundListeners,
   type ChromeLike,
+  type ChromeTabLike,
 } from '../serviceWorker';
 
 function createMockChrome(overrides: Partial<ChromeLike> = {}): ChromeLike {
@@ -408,6 +410,141 @@ describe('serviceWorker handleRuntimeRequest', () => {
           studentKey: null,
         });
       });
+    });
+
+    it('pushes CLASSROOM_STATE_UPDATED on tabs.onActivated, active tabs.onUpdated, and windows.onFocusChanged while ignoring inactive/non-actionable events', async () => {
+      let onActivatedCb: ((info: { tabId: number; windowId: number }) => void) | undefined;
+      let onUpdatedCb:
+        | ((tabId: number, changeInfo: { status?: string; url?: string }, tab: ChromeTabLike) => void)
+        | undefined;
+      let onFocusChangedCb: ((windowId: number) => void) | undefined;
+
+      const activeStatus: ClassroomStatus = {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 20,
+        studentKey: 'stu-live',
+      };
+
+      const tabsQuery = vi
+        .fn()
+        .mockResolvedValue([
+          { id: 7, url: 'https://classroom.google.com/c/1/a/2/submissions/s1', windowId: 1, active: true },
+        ]);
+      const tabsSendMessage = vi.fn().mockResolvedValue(activeStatus);
+      const runtimeSendMessage = vi
+        .fn()
+        .mockRejectedValue(new Error('Could not establish connection. Receiving end does not exist.'));
+
+      const mockChrome = createMockChrome({
+        tabs: {
+          query: tabsQuery,
+          sendMessage: tabsSendMessage,
+          captureVisibleTab: vi.fn(),
+          onActivated: {
+            addListener: vi.fn((cb) => {
+              onActivatedCb = cb;
+            }),
+          },
+          onUpdated: {
+            addListener: vi.fn((cb) => {
+              onUpdatedCb = cb;
+            }),
+          },
+        },
+        windows: {
+          WINDOW_ID_NONE: -1,
+          onFocusChanged: {
+            addListener: vi.fn((cb) => {
+              onFocusChangedCb = cb;
+            }),
+          },
+        },
+        runtime: {
+          sendMessage: runtimeSendMessage,
+          onMessage: { addListener: vi.fn() },
+        },
+      });
+
+      registerBackgroundListeners(mockChrome);
+      expect(onActivatedCb).toBeDefined();
+      expect(onUpdatedCb).toBeDefined();
+      expect(onFocusChangedCb).toBeDefined();
+
+      // 1. tabs.onActivated pushes status (and swallows "Receiving end does not exist" rejection)
+      onActivatedCb!({ tabId: 7, windowId: 1 });
+      await vi.waitFor(() => {
+        expect(runtimeSendMessage).toHaveBeenCalledTimes(1);
+      });
+      expect(runtimeSendMessage).toHaveBeenLastCalledWith({
+        type: 'CLASSROOM_STATE_UPDATED',
+        status: activeStatus,
+      });
+
+      // 2. Inactive tab onUpdated is ignored
+      onUpdatedCb!(99, { status: 'complete', url: 'https://classroom.google.com/' }, {
+        id: 99,
+        active: false,
+      });
+      // Active tab onUpdated with status:'loading' and no url is ignored
+      onUpdatedCb!(7, { status: 'loading' }, { id: 7, active: true });
+      // WINDOW_ID_NONE (-1) onFocusChanged is ignored
+      onFocusChangedCb!(-1);
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(runtimeSendMessage).toHaveBeenCalledTimes(1);
+
+      // 3. Active tab onUpdated with status:'complete' pushes updated status
+      const nonClassroomStatus: ClassroomStatus = {
+        onClassroom: false,
+        canFillGrade: false,
+        canFillComment: false,
+        detectedMaxScore: null,
+        studentKey: null,
+      };
+      tabsQuery.mockResolvedValueOnce([
+        { id: 8, url: 'https://drive.google.com/file/d/1', windowId: 1, active: true },
+      ]);
+      onUpdatedCb!(8, { status: 'complete' }, { id: 8, active: true });
+      await vi.waitFor(() => {
+        expect(runtimeSendMessage).toHaveBeenCalledTimes(2);
+      });
+      expect(runtimeSendMessage).toHaveBeenLastCalledWith({
+        type: 'CLASSROOM_STATE_UPDATED',
+        status: nonClassroomStatus,
+      });
+
+      // 4. Active tab onUpdated with url change pushes updated status
+      tabsQuery.mockResolvedValueOnce([
+        { id: 7, url: 'https://classroom.google.com/c/1/a/2/submissions/s2', windowId: 1, active: true },
+      ]);
+      onUpdatedCb!(
+        7,
+        { url: 'https://classroom.google.com/c/1/a/2/submissions/s2' },
+        { id: 7, active: true },
+      );
+      await vi.waitFor(() => {
+        expect(runtimeSendMessage).toHaveBeenCalledTimes(3);
+      });
+      expect(runtimeSendMessage).toHaveBeenLastCalledWith({
+        type: 'CLASSROOM_STATE_UPDATED',
+        status: activeStatus,
+      });
+
+      // 5. windows.onFocusChanged with real windowId pushes updated status
+      onFocusChangedCb!(2);
+      await vi.waitFor(() => {
+        expect(runtimeSendMessage).toHaveBeenCalledTimes(4);
+      });
+
+      // 6. Direct pushActiveTabStatus helper works even when runtime.sendMessage throws synchronously
+      runtimeSendMessage.mockImplementationOnce(() => {
+        throw new Error('Receiving end does not exist');
+      });
+      await expect(pushActiveTabStatus(mockChrome)).resolves.toBeUndefined();
+      expect(runtimeSendMessage).toHaveBeenCalledTimes(5);
     });
   });
 });

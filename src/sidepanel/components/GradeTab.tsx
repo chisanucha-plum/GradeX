@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { dataUrlToImageAttachment, readFileToAttachment } from '../../ai/fileReader';
+import {
+  ATTACHMENT_LIMITS,
+  dataUrlToImageAttachment,
+  readFileToAttachment,
+} from '../../ai/fileReader';
 import { formatCommentText } from '../../core/formatter';
 import { calculateHybridScore, parseScoreInput } from '../../core/scoring';
 import type {
@@ -287,8 +291,13 @@ export function GradeTab({
   const [aiExpanded, setAiExpanded] = useState<boolean>(
     Boolean(bank.preferences.aiPanelExpanded),
   );
+  const prevAiPanelExpandedRef = useRef(bank.preferences.aiPanelExpanded);
   useEffect(() => {
-    if (bank.preferences.aiPanelExpanded !== undefined) {
+    if (
+      bank.preferences.aiPanelExpanded !== undefined &&
+      bank.preferences.aiPanelExpanded !== prevAiPanelExpandedRef.current
+    ) {
+      prevAiPanelExpandedRef.current = bank.preferences.aiPanelExpanded;
       setAiExpanded(bank.preferences.aiPanelExpanded);
     }
   }, [bank.preferences.aiPanelExpanded]);
@@ -346,6 +355,8 @@ export function GradeTab({
     setIsCapturing(false);
     setIsEvaluating(false);
     setIsApplying(false);
+    setIsSavingQuickAdd(false);
+    setQuickAddError(null);
     setAiResult(null);
     setAiError(null);
     setActionNotice(null);
@@ -363,6 +374,7 @@ export function GradeTab({
     setExtraNote('');
     setIsPreviewCustom(false);
     setCustomPreviewText('');
+    attachmentsRef.current = [];
     setAttachments([]);
     setAttachmentError(null);
   };
@@ -533,6 +545,7 @@ export function GradeTab({
     const parsedScore =
       quickAddScoreMode === 'none' ? 0 : (parseScoreInput(quickAddScoreValue) ?? 0);
 
+    const epoch = requestEpochRef.current;
     setIsSavingQuickAdd(true);
     setQuickAddError(null);
     try {
@@ -546,6 +559,10 @@ export function GradeTab({
         scoreValue: parsedScore,
       });
 
+      if (epoch !== requestEpochRef.current) {
+        return;
+      }
+
       setPendingCreatedComments((prev) =>
         prev.some((c) => c.id === created.id) ? prev : [...prev, created],
       );
@@ -556,9 +573,36 @@ export function GradeTab({
       setQuickAddScoreValue('1');
       setShowQuickAdd(false);
     } catch (err) {
+      if (epoch !== requestEpochRef.current) {
+        return;
+      }
       setQuickAddError(err instanceof Error ? err.message : 'ไม่สามารถบันทึกคอมเมนต์ได้');
     } finally {
-      setIsSavingQuickAdd(false);
+      if (epoch === requestEpochRef.current) {
+        setIsSavingQuickAdd(false);
+      }
+    }
+  };
+
+  const appendAttachmentsWithCap = (items: EvaluationAttachment[]) => {
+    if (items.length === 0) return;
+    const available = Math.max(0, ATTACHMENT_LIMITS.MAX_COUNT - attachmentsRef.current.length);
+    const toAdd = items.slice(0, available);
+    if (toAdd.length > 0) {
+      attachmentsRef.current = [...attachmentsRef.current, ...toAdd];
+      setAttachments((prev) => {
+        if (prev.length >= ATTACHMENT_LIMITS.MAX_COUNT) {
+          attachmentsRef.current = prev;
+          return prev;
+        }
+        const room = Math.max(0, ATTACHMENT_LIMITS.MAX_COUNT - prev.length);
+        const next = [...prev, ...toAdd.slice(0, room)];
+        attachmentsRef.current = next;
+        return next;
+      });
+    }
+    if (toAdd.length < items.length) {
+      setAttachmentError(`แนบไฟล์ได้สูงสุด ${ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์ต่อครั้ง`);
     }
   };
 
@@ -584,9 +628,7 @@ export function GradeTab({
     }
 
     if (added.length > 0 && epoch === requestEpochRef.current) {
-      const next = [...attachmentsRef.current, ...added];
-      attachmentsRef.current = next;
-      setAttachments(next);
+      appendAttachmentsWithCap(added);
     }
   };
 
@@ -597,9 +639,7 @@ export function GradeTab({
       const att = await readFileToAttachment(file, attachmentsRef.current.length);
       if (epoch !== requestEpochRef.current) return;
       const normalized = att.name ? att : { ...att, name: 'pasted-image.png' };
-      const next = [...attachmentsRef.current, normalized];
-      attachmentsRef.current = next;
-      setAttachments(next);
+      appendAttachmentsWithCap([normalized]);
     } catch (err) {
       if (epoch !== requestEpochRef.current) return;
       setAttachmentError(err instanceof Error ? err.message : 'ไม่สามารถวางรูปภาพได้');
@@ -622,7 +662,7 @@ export function GradeTab({
         undefined,
         attachmentsRef.current.length,
       );
-      setAttachments((prev) => [...prev, att]);
+      appendAttachmentsWithCap([att]);
     } catch (err) {
       if (epoch !== requestEpochRef.current) return;
       setAttachmentError(err instanceof Error ? err.message : 'ไม่สามารถแคปหน้าจอได้');
@@ -634,7 +674,12 @@ export function GradeTab({
   };
 
   const handleRemoveAttachment = (id: string) => {
-    setAttachments((prev) => prev.filter((att) => att.id !== id));
+    attachmentsRef.current = attachmentsRef.current.filter((att) => att.id !== id);
+    setAttachments((prev) => {
+      const next = prev.filter((att) => att.id !== id);
+      attachmentsRef.current = next;
+      return next;
+    });
     setAttachmentError(null);
   };
 

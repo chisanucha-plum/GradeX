@@ -58,6 +58,19 @@ async function defaultClipboardWriter(text: string): Promise<void> {
   throw new Error('Clipboard API is not available');
 }
 
+function extractSenderTab(
+  sender: unknown,
+): { active?: unknown; windowId?: unknown } | null {
+  if (!sender || typeof sender !== 'object') {
+    return null;
+  }
+  const tab = (sender as { tab?: unknown }).tab;
+  if (!tab || typeof tab !== 'object') {
+    return null;
+  }
+  return tab as { active?: unknown; windowId?: unknown };
+}
+
 function isClassroomStatusEvent(message: unknown): message is RuntimeEvent {
   if (!message || typeof message !== 'object') {
     return false;
@@ -252,14 +265,60 @@ export function subscribeClassroomUpdates(
     return () => {};
   }
 
-  const listener: RuntimeMessageListener = (message) => {
-    if (isClassroomStatusEvent(message)) {
-      handler(message.status);
+  let active = true;
+  let nextSeq = 0;
+  let lastDeliveredSeq = 0;
+
+  const listener: RuntimeMessageListener = (message, sender) => {
+    if (!isClassroomStatusEvent(message)) {
+      return;
     }
+
+    const tab = extractSenderTab(sender);
+    if (!tab) {
+      // No sender.tab -> pushed directly from the background service worker.
+      const seq = ++nextSeq;
+      lastDeliveredSeq = seq;
+      handler(message.status);
+      return;
+    }
+
+    if (tab.active !== true) {
+      return;
+    }
+
+    const getLastFocused =
+      typeof chrome !== 'undefined' ? chrome.windows?.getLastFocused : undefined;
+
+    if (typeof tab.windowId === 'number' && typeof getLastFocused === 'function') {
+      const seq = ++nextSeq;
+      const targetWindowId = tab.windowId;
+      Promise.resolve(getLastFocused({ windowTypes: ['normal'] }))
+        .then((win) => {
+          if (!active || seq <= lastDeliveredSeq) return;
+          if (typeof win?.id === 'number' && win.id !== targetWindowId) {
+            return;
+          }
+          lastDeliveredSeq = seq;
+          handler(message.status);
+        })
+        .catch(() => {
+          if (active && seq > lastDeliveredSeq) {
+            lastDeliveredSeq = seq;
+            handler(message.status);
+          }
+        });
+      return;
+    }
+
+    const seq = ++nextSeq;
+    lastDeliveredSeq = seq;
+    handler(message.status);
   };
 
   source.addListener(listener);
   return () => {
+    active = false;
     source.removeListener(listener);
   };
 }

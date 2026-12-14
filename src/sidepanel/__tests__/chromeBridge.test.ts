@@ -393,5 +393,84 @@ describe('chromeBridge', () => {
       unsubscribe();
       expect(removeListener).toHaveBeenCalledWith(registered);
     });
+
+    it('ignores background tabs (sender.tab.active === false) and accepts active tab or service worker pushes', async () => {
+      let registered:
+        | ((message: unknown, sender: unknown, sendResponse: (res?: unknown) => void) => void)
+        | undefined;
+      const handler = vi.fn();
+
+      const unsubscribe = subscribeClassroomUpdates(handler, {
+        addListener: (fn) => {
+          registered = fn;
+        },
+        removeListener: vi.fn(),
+      });
+
+      const bgStatus: ClassroomStatus = {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 50,
+        studentKey: 'stu-bg',
+      };
+      const activeStatus: ClassroomStatus = {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 20,
+        studentKey: 'stu-active',
+      };
+      const workerPushStatus: ClassroomStatus = {
+        onClassroom: false,
+        canFillGrade: false,
+        canFillComment: false,
+        detectedMaxScore: null,
+        studentKey: null,
+      };
+
+      // Background tab in same window -> rejected
+      registered!({ type: 'CLASSROOM_STATE_UPDATED', status: bgStatus }, { tab: { id: 9, active: false } }, vi.fn());
+      expect(handler).not.toHaveBeenCalled();
+
+      // Active tab content script -> accepted
+      registered!({ type: 'CLASSROOM_STATE_UPDATED', status: activeStatus }, { tab: { id: 10, active: true } }, vi.fn());
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenLastCalledWith(activeStatus);
+
+      // Service worker push (no sender.tab / undefined sender) -> accepted
+      registered!({ type: 'CLASSROOM_STATE_UPDATED', status: workerPushStatus }, undefined, vi.fn());
+      expect(handler).toHaveBeenCalledTimes(2);
+      expect(handler).toHaveBeenLastCalledWith(workerPushStatus);
+
+      // Background window tab when chrome.windows.getLastFocused reports another window -> rejected
+      vi.stubGlobal('chrome', {
+        windows: {
+          getLastFocused: vi.fn().mockResolvedValue({ id: 1 }),
+        },
+      });
+      registered!(
+        { type: 'CLASSROOM_STATE_UPDATED', status: bgStatus },
+        { tab: { id: 11, active: true, windowId: 2 } },
+        vi.fn(),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(handler).toHaveBeenCalledTimes(2);
+
+      // Active tab in last-focused window -> accepted
+      registered!(
+        { type: 'CLASSROOM_STATE_UPDATED', status: activeStatus },
+        { tab: { id: 12, active: true, windowId: 1 } },
+        vi.fn(),
+      );
+      await vi.waitFor(() => {
+        expect(handler).toHaveBeenCalledTimes(3);
+      });
+      expect(handler).toHaveBeenLastCalledWith(activeStatus);
+
+      vi.unstubAllGlobals();
+      unsubscribe();
+    });
   });
 });
