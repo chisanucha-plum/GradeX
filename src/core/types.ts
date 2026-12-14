@@ -54,6 +54,7 @@ export interface AppPreferences {
   lastSelectedSubjectId?: string;
   lastSelectedAssignmentId?: string;
   aiPanelExpanded?: boolean;
+  autoPostComment?: boolean;
 }
 
 export interface GradingBankData {
@@ -111,11 +112,13 @@ export interface FillClassroomPayload {
   score: number | null;
   commentText: string;
   commentFillMode: CommentFillMode;
+  autoPostComment?: boolean;
 }
 
 export interface FillResult {
   gradeFilled: boolean;
   commentFilled: boolean;
+  commentPosted?: boolean;
   gradeSkipped: boolean;
   commentSkipped: boolean;
   detectedMaxScore: number | null;

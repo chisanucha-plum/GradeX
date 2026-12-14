@@ -473,4 +473,60 @@ describe('chromeBridge', () => {
       unsubscribe();
     });
   });
+
+  describe('autoPostComment outcome summaries', () => {
+    it('reports posted success when autoPostComment succeeds and reminds user to press Return manually', async () => {
+      const clipboardWriter = vi.fn().mockResolvedValue(undefined);
+      const runtimeSender = vi.fn().mockResolvedValue({
+        gradeFilled: true,
+        commentFilled: true,
+        commentPosted: true,
+        gradeSkipped: false,
+        commentSkipped: false,
+        detectedMaxScore: 5,
+      });
+
+      const outcome = await applyToClassroomWithFallback(
+        {
+          score: 3,
+          commentText: 'ยังไม่มี else',
+          commentFillMode: 'append',
+          autoPostComment: true,
+        },
+        clipboardWriter,
+        runtimeSender,
+      );
+
+      expect(outcome.tone).toBe('success');
+      expect(outcome.copiedToClipboard).toBe(false);
+      expect(outcome.notice).toContain('โพสต์');
+      expect(outcome.notice).toMatch(/Return|ส่งคืน/);
+    });
+
+    it('reports warning when comment filled but Post button could not be clicked automatically', async () => {
+      const clipboardWriter = vi.fn().mockResolvedValue(undefined);
+      const runtimeSender = vi.fn().mockResolvedValue({
+        gradeFilled: true,
+        commentFilled: true,
+        commentPosted: false,
+        gradeSkipped: false,
+        commentSkipped: false,
+        detectedMaxScore: 5,
+      });
+
+      const outcome = await applyToClassroomWithFallback(
+        {
+          score: 3,
+          commentText: 'ยังไม่มี else',
+          commentFillMode: 'append',
+          autoPostComment: true,
+        },
+        clipboardWriter,
+        runtimeSender,
+      );
+
+      expect(outcome.tone).toBe('warning');
+      expect(outcome.notice).toContain('Post');
+    });
+  });
 });

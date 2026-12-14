@@ -336,6 +336,126 @@ function isEditableCommentCandidate(el: Element): boolean {
   return el.getAttribute('role')?.trim().toLowerCase() === 'textbox';
 }
 
+const PRIVATE_POST_BUTTON_EXCLUSIONS = [
+  'return',
+  'ส่งคืน',
+  'cancel',
+  'ยกเลิก',
+  'delete',
+  'ลบ',
+  'edit',
+  'แก้ไข',
+  'class comment',
+  'ความคิดเห็นในชั้นเรียน',
+];
+
+function isElementDisplayed(el: Element): boolean {
+  const win = el.ownerDocument?.defaultView ?? null;
+  let current: Element | null = el;
+  while (current) {
+    if (current.hasAttribute('hidden') || current.getAttribute('aria-hidden')?.toLowerCase() === 'true') {
+      return false;
+    }
+    const htmlEl = current as HTMLElement;
+    const inlineDisplay = htmlEl.style?.display?.toLowerCase();
+    const inlineVisibility = htmlEl.style?.visibility?.toLowerCase();
+    if (inlineDisplay === 'none' || inlineVisibility === 'hidden' || inlineVisibility === 'collapse') {
+      return false;
+    }
+    if (win) {
+      const computed = win.getComputedStyle(current);
+      if (
+        computed.display === 'none' ||
+        computed.visibility === 'hidden' ||
+        computed.visibility === 'collapse'
+      ) {
+        return false;
+      }
+    }
+    current = current.parentElement;
+  }
+  return true;
+}
+
+/**
+ * Returns true if a button is visible and interactive (neither disabled nor aria-disabled="true").
+ */
+export function isButtonEnabled(el: Element): boolean {
+  if (!isElementDisplayed(el)) {
+    return false;
+  }
+  if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) {
+    return false;
+  }
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled')?.toLowerCase() === 'true') {
+    return false;
+  }
+  return true;
+}
+
+function isPostButtonCandidate(el: Element): boolean {
+  const combined = `${getDescriptorText(el)} ${(el.textContent ?? '').trim().toLowerCase()}`.trim();
+  if (!combined) return false;
+  if (includesAnyTerm(combined, PRIVATE_POST_BUTTON_EXCLUSIONS)) {
+    return false;
+  }
+  const exactOrPrefix = [
+    el.textContent?.trim().toLowerCase() ?? '',
+    el.getAttribute('aria-label')?.trim().toLowerCase() ?? '',
+    el.getAttribute('title')?.trim().toLowerCase() ?? '',
+  ].filter(Boolean);
+
+  return exactOrPrefix.some(
+    (label) =>
+      label === 'post' ||
+      label === 'โพสต์' ||
+      label.startsWith('post ') ||
+      label.startsWith('โพสต์') ||
+      label === 'post private comment' ||
+      label === 'โพสต์ความคิดเห็นส่วนตัว',
+  );
+}
+
+/**
+ * Finds the Private Comment Post (`Post` / `โพสต์`) button scoped strictly to the container
+ * around `commentInput`. Never matches `Return` / `ส่งคืน` or Class Comment buttons.
+ */
+export function findPrivateCommentPostButton(
+  doc: Document,
+  commentInput?: Element | null,
+): HTMLElement | null {
+  const target = commentInput === undefined ? findPrivateCommentInput(doc) : commentInput;
+  if (!target) {
+    return null;
+  }
+
+  const gradeInput = findGradeInput(doc);
+  let cur: Element | null = target.parentElement;
+
+  for (let depth = 0; depth < 5 && cur && cur !== doc.body && cur !== doc.documentElement; depth++) {
+    if (gradeInput && cur.contains(gradeInput)) {
+      break;
+    }
+
+    const buttons = Array.from(cur.querySelectorAll('button, [role="button"]')) as HTMLElement[];
+    for (const btn of buttons) {
+      if (btn === target || target.contains(btn)) {
+        continue;
+      }
+      if (!isElementDisplayed(btn)) {
+        continue;
+      }
+      if (isPostButtonCandidate(btn)) {
+        return btn;
+      }
+    }
+
+    cur = cur.parentElement;
+  }
+
+  return null;
+}
+
 /**
  * Finds the Private Comment input (`<textarea>`, `[contenteditable]`, `[role="textbox"]`, or `<input>`)
  * in Thai or English Google Classroom UI (classic and Material 3).

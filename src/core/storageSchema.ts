@@ -117,6 +117,7 @@ function clonePreferences(
     ...(lastSelectedSubjectId !== undefined ? { lastSelectedSubjectId } : {}),
     ...(lastSelectedAssignmentId !== undefined ? { lastSelectedAssignmentId } : {}),
     ...(prefs.aiPanelExpanded !== undefined ? { aiPanelExpanded: prefs.aiPanelExpanded } : {}),
+    ...(prefs.autoPostComment !== undefined ? { autoPostComment: prefs.autoPostComment } : {}),
   };
 }
 
@@ -432,6 +433,9 @@ function validatePreferences(
   if (raw.aiPanelExpanded !== undefined && typeof raw.aiPanelExpanded !== 'boolean') {
     return { ok: false, error: 'aiPanelExpanded ต้องเป็น boolean' };
   }
+  if (raw.autoPostComment !== undefined && typeof raw.autoPostComment !== 'boolean') {
+    return { ok: false, error: 'autoPostComment ต้องเป็น boolean' };
+  }
 
   const prefs: AppPreferences = {
     separator: raw.separator as CommentSeparator,
@@ -444,6 +448,7 @@ function validatePreferences(
       ? { lastSelectedAssignmentId: raw.lastSelectedAssignmentId }
       : {}),
     ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
+    ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
   };
 
   return {

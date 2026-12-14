@@ -1,5 +1,11 @@
 import type { FillClassroomPayload, FillResult } from '../core/types';
-import { detectMaxScore, findGradeInput, findPrivateCommentInput } from './selectors';
+import {
+  detectMaxScore,
+  findGradeInput,
+  findPrivateCommentInput,
+  findPrivateCommentPostButton,
+  isButtonEnabled,
+} from './selectors';
 
 function dispatchInputAndChange(el: HTMLElement, data: string): void {
   const win = el.ownerDocument?.defaultView;
@@ -87,10 +93,10 @@ function readCommentText(el: HTMLTextAreaElement | HTMLElement): string {
   return (el.innerText || el.textContent || '').trim();
 }
 
-/**
- * Safely fills Grade and Private Comment fields in Google Classroom without ever clicking Post or Return.
- */
-export function fillClassroomFields(doc: Document, payload: FillClassroomPayload): FillResult {
+function fillClassroomFieldsInternal(
+  doc: Document,
+  payload: FillClassroomPayload,
+): { result: FillResult; commentInput: HTMLTextAreaElement | HTMLElement | null } {
   const gradeInput = findGradeInput(doc);
   const detectedMaxScore = detectMaxScore(doc, gradeInput);
 
@@ -107,12 +113,14 @@ export function fillClassroomFields(doc: Document, payload: FillClassroomPayload
   const trimmedComment = payload.commentText.trim();
   let commentFilled = false;
   let commentSkipped = false;
+  let matchedCommentInput: HTMLTextAreaElement | HTMLElement | null = null;
 
   if (trimmedComment.length === 0) {
     commentSkipped = true;
   } else {
     const commentInput = findPrivateCommentInput(doc);
     if (commentInput) {
+      matchedCommentInput = commentInput;
       const existing = readCommentText(commentInput);
       const nextComment =
         payload.commentFillMode === 'append' && existing.length > 0
@@ -138,11 +146,65 @@ export function fillClassroomFields(doc: Document, payload: FillClassroomPayload
   }
 
   return {
-    gradeFilled,
-    commentFilled,
-    gradeSkipped,
-    commentSkipped,
-    detectedMaxScore,
-    ...(reason ? { reason } : {}),
+    result: {
+      gradeFilled,
+      commentFilled,
+      gradeSkipped,
+      commentSkipped,
+      detectedMaxScore,
+      ...(reason ? { reason } : {}),
+    },
+    commentInput: matchedCommentInput,
   };
+}
+
+/**
+ * Safely fills Grade and Private Comment fields in Google Classroom without ever clicking Post or Return.
+ */
+export function fillClassroomFields(doc: Document, payload: FillClassroomPayload): FillResult {
+  return fillClassroomFieldsInternal(doc, payload).result;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Fills Grade and Private Comment fields, and when `payload.autoPostComment` is true,
+ * waits briefly for the Private Comment Post button to enable and clicks it once.
+ * Never clicks Google Classroom's Return (`ส่งคืน`) button.
+ */
+export async function fillAndOptionallyPostClassroomFields(
+  doc: Document,
+  payload: FillClassroomPayload,
+  options: { maxWaitMs?: number; pollIntervalMs?: number } = {},
+): Promise<FillResult> {
+  const { result, commentInput } = fillClassroomFieldsInternal(doc, payload);
+  if (!payload.autoPostComment || !result.commentFilled || !commentInput) {
+    return result;
+  }
+
+  const maxWaitMs = options.maxWaitMs ?? 500;
+  const pollIntervalMs = options.pollIntervalMs ?? 50;
+  const deadline = Date.now() + maxWaitMs;
+
+  while (true) {
+    const postBtn = findPrivateCommentPostButton(doc, commentInput);
+    if (postBtn && isButtonEnabled(postBtn)) {
+      postBtn.click();
+      return {
+        ...result,
+        commentPosted: true,
+      };
+    }
+
+    if (Date.now() >= deadline) {
+      return {
+        ...result,
+        commentPosted: false,
+      };
+    }
+
+    await delay(pollIntervalMs);
+  }
 }

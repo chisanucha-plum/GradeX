@@ -86,6 +86,7 @@ function isClassroomStatusEvent(message: unknown): message is RuntimeEvent {
 function buildOutcomeSummary(
   result: FillResult,
   copiedToClipboard: boolean,
+  requestedAutoPost: boolean,
 ): { notice: string; tone: 'success' | 'warning' | 'error' } {
   const clipboardSuffix = copiedToClipboard ? CLIPBOARD_COPIED_SUFFIX : '';
 
@@ -113,6 +114,22 @@ function buildOutcomeSummary(
   const gradeOk = result.gradeFilled || result.gradeSkipped;
   const commentOk = result.commentFilled || result.commentSkipped;
   if (gradeOk && commentOk) {
+    if (result.commentFilled && requestedAutoPost) {
+      if (result.commentPosted) {
+        return {
+          tone: 'success',
+          notice: result.gradeFilled
+            ? 'กรอกคะแนนและโพสต์ Private Comment เรียบร้อย — อย่าลืมกด Return/ส่งคืนงาน ด้วยตัวเองนะครับ'
+            : 'โพสต์ Private Comment เรียบร้อย — อย่าลืมกด Return/ส่งคืนงาน ด้วยตัวเองนะครับ',
+        };
+      }
+      return {
+        tone: 'warning',
+        notice: result.gradeFilled
+          ? 'กรอกคะแนนและคอมเมนต์แล้ว แต่ปุ่ม Post ยังไม่พร้อมกดอัตโนมัติ (กรุณากด Post เอง)'
+          : 'กรอกคอมเมนต์แล้ว แต่ปุ่ม Post ยังไม่พร้อมกดอัตโนมัติ (กรุณากด Post เอง)',
+      };
+    }
     if (result.gradeFilled && result.commentFilled) {
       return {
         tone: 'success',
@@ -142,6 +159,18 @@ function buildOutcomeSummary(
   }
 
   if (!result.gradeFilled && result.commentFilled) {
+    if (requestedAutoPost && result.commentPosted) {
+      return {
+        tone: 'warning',
+        notice: 'โพสต์ Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนนบนหน้านี้',
+      };
+    }
+    if (requestedAutoPost && !result.commentPosted) {
+      return {
+        tone: 'warning',
+        notice: 'กรอก Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนน และกด Post อัตโนมัติไม่ได้',
+      };
+    }
     return {
       tone: 'warning',
       notice: 'กรอก Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนนบนหน้านี้',
@@ -239,7 +268,11 @@ export async function applyToClassroomWithFallback(
     }
   }
 
-  const { notice, tone } = buildOutcomeSummary(result, copiedToClipboard);
+  const { notice, tone } = buildOutcomeSummary(
+    result,
+    copiedToClipboard,
+    Boolean(payload.autoPostComment),
+  );
   return {
     result,
     copiedToClipboard,

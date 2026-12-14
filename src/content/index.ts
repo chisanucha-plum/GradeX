@@ -1,5 +1,5 @@
 import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
-import { fillClassroomFields } from './filler';
+import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
 import { inspectClassroomPage } from './selectors';
 
 export interface ContentScriptOptions {
@@ -86,6 +86,17 @@ export function initClassroomContentScript(
       return;
     }
     if (message.type === 'FILL_CLASSROOM') {
+      if (message.payload?.autoPostComment) {
+        void fillAndOptionallyPostClassroomFields(doc, message.payload).then(
+          (result) => {
+            sendResponse(result);
+          },
+          () => {
+            sendResponse(fillClassroomFields(doc, { ...message.payload, autoPostComment: false }));
+          },
+        );
+        return true;
+      }
       sendResponse(fillClassroomFields(doc, message.payload));
     }
   });

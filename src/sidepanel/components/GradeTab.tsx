@@ -41,11 +41,13 @@ export interface GradeTabProps {
   onSelectSubject: (subjectId: string) => void;
   onSelectAssignment: (assignmentId: string | undefined) => void;
   onToggleAiExpanded?: (expanded: boolean) => void;
+  onToggleAutoPostComment?: (enabled: boolean) => void;
   onQuickAddComment: (input: QuickAddCommentInput) => CommentItem | Promise<CommentItem>;
   onApplyToClassroom: (payload: {
     score: number | null;
     commentText: string;
     commentFillMode: GradingBankData['preferences']['commentFillMode'];
+    autoPostComment?: boolean;
   }) => Promise<ApplyOutcome>;
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
@@ -195,6 +197,7 @@ export function GradeTab({
   onSelectSubject,
   onSelectAssignment,
   onToggleAiExpanded,
+  onToggleAutoPostComment,
   onQuickAddComment,
   onApplyToClassroom,
   onCopyText,
@@ -750,6 +753,7 @@ export function GradeTab({
         score: scoreResult.score,
         commentText: previewText,
         commentFillMode: bank.preferences.commentFillMode,
+        autoPostComment: Boolean(bank.preferences.autoPostComment),
       });
       if (epoch !== requestEpochRef.current) return;
       setActionNotice({ notice: outcome.notice, tone: outcome.tone });
@@ -1145,6 +1149,15 @@ export function GradeTab({
           </div>
         ) : null}
 
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={Boolean(bank.preferences.autoPostComment)}
+            onChange={(e) => onToggleAutoPostComment?.(e.target.checked)}
+          />
+          <span>โพสต์คอมเมนต์ทันทีหลังกรอก (ไม่กด Return)</span>
+        </label>
+
         <div className="dock-actions">
           <button
             type="button"
@@ -1152,7 +1165,13 @@ export function GradeTab({
             disabled={isApplying}
             onClick={() => void handleApplyToClassroom()}
           >
-            {isApplying ? 'กำลังกรอก...' : 'กรอกลง Classroom'}
+            {isApplying
+              ? bank.preferences.autoPostComment
+                ? 'กำลังกรอกและโพสต์...'
+                : 'กำลังกรอก...'
+              : bank.preferences.autoPostComment
+                ? 'กรอก + โพสต์คอมเมนต์'
+                : 'กรอกลง Classroom'}
           </button>
           <button
             type="button"

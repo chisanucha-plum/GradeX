@@ -251,6 +251,17 @@ export function App({
     })).catch(() => {});
   };
 
+  const handleToggleAutoPostComment = (enabled: boolean) => {
+    if (!bankRef.current) return;
+    void enqueueBankUpdate((current) => ({
+      ...current,
+      preferences: {
+        ...current.preferences,
+        autoPostComment: enabled,
+      },
+    })).catch(() => {});
+  };
+
   const handleQuickAddComment = async (input: QuickAddCommentInput): Promise<CommentItem> => {
     let created!: CommentItem;
     await enqueueBankUpdate((current) => {
@@ -345,6 +356,7 @@ export function App({
               onSelectSubject={handleSelectSubject}
               onSelectAssignment={handleSelectAssignment}
               onToggleAiExpanded={handleToggleAiExpanded}
+              onToggleAutoPostComment={handleToggleAutoPostComment}
               onQuickAddComment={handleQuickAddComment}
               onApplyToClassroom={(payload) => bridge.applyToClassroomWithFallback(payload)}
               onCopyText={handleCopyText}

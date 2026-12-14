@@ -7,7 +7,7 @@ import {
   inspectClassroomPage,
   isElementVisible,
 } from '../selectors';
-import { fillClassroomFields } from '../filler';
+import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from '../filler';
 import { initClassroomContentScript } from '../index';
 import type { RuntimeEvent, RuntimeRequest } from '../../core/types';
 
@@ -663,5 +663,126 @@ describe('Material 3 Google Classroom Private comments layouts', () => {
     `);
 
     expect(findPrivateCommentInput(doc)?.id).toBe('thai-private-box');
+  });
+});
+
+describe('Optional auto-post Private Comment (autoPostComment)', () => {
+  it('clicks enabled Private Comment Post button after fill, and never clicks Return or Class Comment Post', async () => {
+    const doc = createDoc(`
+      <header>
+        <button id="return-btn" type="button">Return</button>
+      </header>
+      <div class="sidebar">
+        <div class="class-card">
+          <div>Class comments</div>
+          <textarea id="class-comment"></textarea>
+          <button id="class-post-btn" type="button">Post</button>
+        </div>
+        <div class="grade-card">
+          <div>Grade</div>
+          <input id="grade-in" type="text" aria-label="Enter grade" />
+          <span>/5</span>
+        </div>
+        <div class="pc-card">
+          <div>Private comments</div>
+          <div id="pc-box" contenteditable="plaintext-only" role="textbox" aria-label="Add private comment..."></div>
+          <button id="pc-post-btn" type="button" disabled>Post</button>
+        </div>
+      </div>
+    `);
+
+    const pcBox = doc.getElementById('pc-box')!;
+    const pcPostBtn = doc.getElementById('pc-post-btn') as HTMLButtonElement;
+    const classPostBtn = doc.getElementById('class-post-btn') as HTMLButtonElement;
+    const returnBtn = doc.getElementById('return-btn') as HTMLButtonElement;
+
+    // Simulate Classroom enabling Post asynchronously after receiving an input event
+    pcBox.addEventListener('input', () => {
+      setTimeout(() => {
+        pcPostBtn.disabled = false;
+      }, 20);
+    });
+
+    const pcPostSpy = vi.fn();
+    const classPostSpy = vi.fn();
+    const returnSpy = vi.fn();
+    pcPostBtn.addEventListener('click', pcPostSpy);
+    classPostBtn.addEventListener('click', classPostSpy);
+    returnBtn.addEventListener('click', returnSpy);
+
+    const result = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: 3,
+        commentText: 'ยังไม่มี else',
+        commentFillMode: 'append',
+        autoPostComment: true,
+      },
+      { maxWaitMs: 300, pollIntervalMs: 10 },
+    );
+
+    expect(result.gradeFilled).toBe(true);
+    expect(result.commentFilled).toBe(true);
+    expect(result.commentPosted).toBe(true);
+    expect(pcPostSpy).toHaveBeenCalledTimes(1);
+    expect(classPostSpy).not.toHaveBeenCalled();
+    expect(returnSpy).not.toHaveBeenCalled();
+  });
+
+  it('supports Thai โพสต์ button and reports commentPosted: false when Post remains disabled', async () => {
+    const doc = createDoc(`
+      <header>
+        <button id="return-btn" type="button">ส่งคืน</button>
+      </header>
+      <div class="pc-card">
+        <div>ความคิดเห็นส่วนตัว</div>
+        <textarea id="pc-ta" aria-label="เพิ่มความคิดเห็นส่วนตัว"></textarea>
+        <button id="thai-post-btn" type="button" aria-disabled="true">โพสต์</button>
+      </div>
+    `);
+
+    const postSpy = vi.fn();
+    const returnSpy = vi.fn();
+    doc.getElementById('thai-post-btn')!.addEventListener('click', postSpy);
+    doc.getElementById('return-btn')!.addEventListener('click', returnSpy);
+
+    const result = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: null,
+        commentText: 'ส่งงานไม่ครบ',
+        commentFillMode: 'append',
+        autoPostComment: true,
+      },
+      { maxWaitMs: 40, pollIntervalMs: 10 },
+    );
+
+    expect(result.commentFilled).toBe(true);
+    expect(result.commentPosted).toBe(false);
+    expect(postSpy).not.toHaveBeenCalled();
+    expect(returnSpy).not.toHaveBeenCalled();
+  });
+
+  it('never clicks Post when autoPostComment is false', async () => {
+    const doc = createDoc(`
+      <div class="pc-card">
+        <div>Private comments</div>
+        <textarea id="pc-ta" aria-label="Add private comment..."></textarea>
+        <button id="pc-post-btn" type="button">Post</button>
+      </div>
+    `);
+    const postSpy = vi.fn();
+    doc.getElementById('pc-post-btn')!.addEventListener('click', postSpy);
+
+    const result = await fillAndOptionallyPostClassroomFields(doc, {
+      score: null,
+      commentText: 'อธิบาย f',
+      commentFillMode: 'replace',
+      autoPostComment: false,
+    });
+
+    expect(result.commentFilled).toBe(true);
+    expect(result.commentPosted).toBeUndefined();
+    expect(postSpy).not.toHaveBeenCalled();
   });
 });

@@ -471,6 +471,7 @@ describe('GradeTab', () => {
         score: 8,
         commentText: 'ยังไม่ใช้ for',
         commentFillMode: 'append',
+        autoPostComment: false,
       });
     });
 
@@ -803,5 +804,66 @@ describe('GradeTab', () => {
     expect(await screen.findByText(/screenshot\.png/)).toBeInTheDocument();
     expect(screen.getByText('5 ไฟล์')).toBeInTheDocument();
     expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
+  });
+
+  it('toggles autoPostComment, switches primary button label, and forwards autoPostComment to onApplyToClassroom', async () => {
+    const user = userEvent.setup();
+    const bank = createSeedGradingBank();
+    const onToggleAutoPostComment = vi.fn();
+    const onApplyToClassroom = vi.fn().mockResolvedValue({
+      result: {
+        gradeFilled: true,
+        commentFilled: true,
+        commentPosted: true,
+        gradeSkipped: false,
+        commentSkipped: false,
+        detectedMaxScore: 10,
+      },
+      copiedToClipboard: false,
+      notice: 'กรอกคะแนนและโพสต์ Private Comment เรียบร้อย',
+      tone: 'success' as const,
+    });
+
+    const { rerender } = render(
+      <GradeTab
+        {...makeProps({
+          bank,
+          onToggleAutoPostComment,
+          onApplyToClassroom,
+        })}
+      />,
+    );
+
+    const toggle = screen.getByRole('checkbox', { name: /โพสต์คอมเมนต์ทันทีหลังกรอก/ });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(onToggleAutoPostComment).toHaveBeenCalledWith(true);
+
+    const updatedBank = {
+      ...bank,
+      preferences: { ...bank.preferences, autoPostComment: true },
+    };
+    rerender(
+      <GradeTab
+        {...makeProps({
+          bank: updatedBank,
+          onToggleAutoPostComment,
+          onApplyToClassroom,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('checkbox', { name: /โพสต์คอมเมนต์ทันทีหลังกรอก/ })).toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    await user.click(screen.getByRole('button', { name: 'กรอก + โพสต์คอมเมนต์' }));
+
+    expect(onApplyToClassroom).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commentText: 'ยังไม่ใช้ for',
+        autoPostComment: true,
+      }),
+    );
   });
 });

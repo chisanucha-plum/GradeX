@@ -2051,6 +2051,15 @@ function GeneralBackupSection({
           <span>ดึงคะแนนเต็มจากหน้า Classroom อัตโนมัติ</span>
         </label>
 
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={Boolean(bank.preferences.autoPostComment)}
+            onChange={(e) => updatePreferences({ autoPostComment: e.target.checked })}
+          />
+          <span>โพสต์คอมเมนต์อัตโนมัติหลังกรอก (ไม่กดปุ่ม Return)</span>
+        </label>
+
         <div>
           <label htmlFor="pref-quick-scores" className="field-label">
             ปุ่มลัดคะแนน (คั่นด้วยจุลภาค)
