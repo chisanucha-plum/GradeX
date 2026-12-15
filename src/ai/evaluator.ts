@@ -10,9 +10,6 @@ import type {
 import { evaluateWithGemini, testGeminiConnection } from './geminiProvider';
 import { evaluateWithLocalAi, testLocalAiConnection } from './localProvider';
 
-/**
- * Evaluates student work attachments using the currently configured AI provider (`gemini` or `local`).
- */
 export function evaluateSubmission(args: {
   config: AiConfig;
   subject?: Subject;
@@ -26,9 +23,6 @@ export function evaluateSubmission(args: {
   return evaluateWithGemini(args);
 }
 
-/**
- * Tests connectivity for the currently configured AI provider (`gemini` or `local`).
- */
 export function testAiConnection(config: AiConfig): Promise<AiConnectionTestResult> {
   if (config.provider === 'local') {
     return testLocalAiConnection(config);

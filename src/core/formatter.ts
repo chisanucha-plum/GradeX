@@ -6,8 +6,7 @@ import type {
   Subject,
 } from './types';
 
-/** Context required to construct an AI grading evaluation prompt. */
-export interface EvaluationPromptInput {
+interface EvaluationPromptInput {
   subject?: Subject;
   assignment?: Assignment;
   activeComments: CommentItem[];
@@ -32,10 +31,6 @@ const SEPARATOR_JOINERS: Record<CommentSeparator, (texts: string[]) => string> =
   comma: (texts) => texts.join(', '),
 };
 
-/**
- * Formats selected comments using the configured separator and appends an optional
- * trimmed extra note on a new line (or returns the note alone when no comments exist).
- */
 export function formatCommentText(
   selectedComments: CommentItem[],
   separator: CommentSeparator,
@@ -67,10 +62,6 @@ function formatScoreEffect(comment: CommentItem): string {
   }
 }
 
-/**
- * Builds the bilingual system instruction, grounded rubric/comment lookup prompt,
- * and JSON response schema for AI submission evaluation.
- */
 export function buildEvaluationPrompt(input: EvaluationPromptInput): {
   systemInstruction: string;
   userPrompt: string;

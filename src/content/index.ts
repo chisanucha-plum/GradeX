@@ -2,7 +2,7 @@ import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/type
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
 import { inspectClassroomPage } from './selectors';
 
-export interface ContentScriptOptions {
+interface ContentScriptOptions {
   doc?: Document;
   win?: Window;
   getHref?: () => string;
@@ -18,7 +18,7 @@ export interface ContentScriptOptions {
   sendMessage?: (message: RuntimeEvent) => Promise<unknown> | void;
 }
 
-export interface ContentScriptController {
+interface ContentScriptController {
   cleanup: () => void;
 }
 
@@ -51,9 +51,6 @@ function emitRuntimeEvent(
   }
 }
 
-/**
- * Registers Classroom message handlers and debounced DOM/URL observers.
- */
 export function initClassroomContentScript(
   options: ContentScriptOptions = {},
 ): ContentScriptController {

@@ -6,7 +6,7 @@ export const ATTACHMENT_LIMITS = {
   MAX_TEXT_BYTES: 200 * 1024,
 } as const;
 
-export type AttachmentKind = EvaluationAttachment['kind'];
+type AttachmentKind = EvaluationAttachment['kind'];
 
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 

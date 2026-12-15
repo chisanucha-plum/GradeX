@@ -13,10 +13,6 @@ function normalizeWhitespace(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-/**
- * Normalizes a Classroom course title by removing room prefixes and trailing term numbers
- * so parallel sections of the same course share one matching key.
- */
 export function normalizeCourseTitle(raw: string | null | undefined): string {
   if (!raw) return '';
   const collapsed = normalizeWhitespace(raw);
@@ -29,13 +25,11 @@ export function normalizeCourseTitle(raw: string | null | undefined): string {
   return stripped || collapsed;
 }
 
-/** Normalizes a Classroom assignment title for consistent lookup keys. */
 export function normalizeAssignmentTitle(raw: string | null | undefined): string {
   if (!raw) return '';
   return normalizeWhitespace(raw);
 }
 
-/** Builds normalized lookup keys for course-only and course+assignment mappings. */
 export function buildContextKeys(
   courseTitle: string | null | undefined,
   assignmentTitle: string | null | undefined,
@@ -77,7 +71,7 @@ function findBestNameMatch<T extends { name: string }>(
   return best;
 }
 
-export interface ContextMatchResult {
+interface ContextMatchResult {
   subjectId: string;
   assignmentId?: string;
   source: 'remembered' | 'name';
@@ -100,12 +94,21 @@ function validateMappedSelection(
   return { subjectId: mapping.subjectId };
 }
 
-/**
- * Resolves the best Subject and optional Assignment for the active Classroom page:
- * 1. Remembered course+assignment pair mapping
- * 2. Remembered course mapping + name-matched assignment within that subject
- * 3. Direct name matching against subjects and assignments
- */
+function matchSubjectAssignments(
+  bank: GradingBankData,
+  subjectId: string,
+  normalizedAssignment: string,
+  source: ContextMatchResult['source'],
+): ContextMatchResult {
+  const subjectAssignments = bank.assignments.filter((a) => a.subjectId === subjectId);
+  const matched = findBestNameMatch(subjectAssignments, normalizedAssignment);
+  return {
+    subjectId,
+    ...(matched ? { assignmentId: matched.id } : {}),
+    source,
+  };
+}
+
 export function resolveContextMatch(
   bank: GradingBankData,
   courseTitle?: string | null,
@@ -124,54 +127,26 @@ export function resolveContextMatch(
   if (pairKey) {
     const exact = validateMappedSelection(mappings[pairKey], subjectMap, assignmentMap);
     if (exact) {
-      if (exact.assignmentId !== undefined) {
-        return { ...exact, source: 'remembered' };
-      }
-      const subjectAssignments = bank.assignments.filter((a) => a.subjectId === exact.subjectId);
-      const matchedAsn = findBestNameMatch(subjectAssignments, normalizedAssignment);
-      return {
-        subjectId: exact.subjectId,
-        ...(matchedAsn ? { assignmentId: matchedAsn.id } : {}),
-        source: 'remembered',
-      };
+      return exact.assignmentId !== undefined
+        ? { ...exact, source: 'remembered' }
+        : matchSubjectAssignments(bank, exact.subjectId, normalizedAssignment, 'remembered');
     }
   }
 
   if (courseKey) {
     const courseMapped = validateMappedSelection(mappings[courseKey], subjectMap, assignmentMap);
     if (courseMapped) {
-      const subjectAssignments = bank.assignments.filter(
-        (a) => a.subjectId === courseMapped.subjectId,
-      );
-      const matchedAsn = findBestNameMatch(subjectAssignments, normalizedAssignment);
-      return {
-        subjectId: courseMapped.subjectId,
-        ...(matchedAsn ? { assignmentId: matchedAsn.id } : {}),
-        source: 'remembered',
-      };
+      return matchSubjectAssignments(bank, courseMapped.subjectId, normalizedAssignment, 'remembered');
     }
   }
 
-  const normalizedCourse = normalizeCourseTitle(courseTitle);
-  const matchedSubject = findBestNameMatch(bank.subjects, normalizedCourse);
+  const matchedSubject = findBestNameMatch(bank.subjects, normalizeCourseTitle(courseTitle));
   if (!matchedSubject) {
     return null;
   }
-
-  const subjectAssignments = bank.assignments.filter((a) => a.subjectId === matchedSubject.id);
-  const matchedAssignment = findBestNameMatch(subjectAssignments, normalizedAssignment);
-
-  return {
-    subjectId: matchedSubject.id,
-    ...(matchedAssignment ? { assignmentId: matchedAssignment.id } : {}),
-    source: 'name',
-  };
+  return matchSubjectAssignments(bank, matchedSubject.id, normalizedAssignment, 'name');
 }
 
-/**
- * Records a user's manual Subject/Assignment selection for the current Classroom page context,
- * capping total stored entries so preferences remain compact.
- */
 export function upsertContextMapping(
   existing: Record<string, ContextMapping> | undefined,
   courseTitle: string | null | undefined,

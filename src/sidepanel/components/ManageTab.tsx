@@ -27,9 +27,9 @@ import {
 import { ChevronIcon, formatScorePill } from './uiHelpers';
 
 export type ManageSubView = 'bank' | 'ai' | 'general';
-export type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
+type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
 
-export interface ManageTabProps {
+interface ManageTabProps {
   bank: GradingBankData;
   aiConfig: AiConfig;
   subView?: ManageSubView;

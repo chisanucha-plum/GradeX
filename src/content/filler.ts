@@ -164,9 +164,6 @@ function fillClassroomFieldsInternal(
   };
 }
 
-/**
- * Safely fills Grade and Private Comment fields in Google Classroom without ever clicking Post or Return.
- */
 export function fillClassroomFields(doc: Document, payload: FillClassroomPayload): FillResult {
   return fillClassroomFieldsInternal(doc, payload).result;
 }
@@ -186,7 +183,7 @@ function blurGradeInput(el: HTMLInputElement): void {
   }
 }
 
-export interface FillActionOptions {
+interface FillActionOptions {
   maxWaitMs?: number;
   pollIntervalMs?: number;
   postSettleMaxWaitMs?: number;

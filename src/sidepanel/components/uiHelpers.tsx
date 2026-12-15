@@ -1,6 +1,6 @@
 import type { CommentItem } from '../../core/types';
 
-export interface ScorePillMeta {
+interface ScorePillMeta {
   label: string;
   className: string;
   title: string;

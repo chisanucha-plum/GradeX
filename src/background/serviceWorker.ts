@@ -6,7 +6,7 @@ import type {
   RuntimeRequest,
 } from '../core/types';
 
-export const CAPTURE_UNSUPPORTED_ERROR =
+const CAPTURE_UNSUPPORTED_ERROR =
   'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ';
 
 const MAX_PNG_BYTES = 2 * 1024 * 1024;

@@ -10,6 +10,7 @@ import { createDefaultAiConfig, createSeedGradingBank } from '../core/storageSch
 import type {
   AiConfig,
   AiConnectionTestResult,
+  AppPreferences,
   CaptureTabResult,
   ClassroomStatus,
   CommentItem,
@@ -26,7 +27,7 @@ import {
 import { GradeTab, type QuickAddCommentInput } from './components/GradeTab';
 import { ManageTab, type ManageSubView } from './components/ManageTab';
 
-export type AppTab = 'grade' | 'manage';
+type AppTab = 'grade' | 'manage';
 
 export interface AppBridge {
   getClassroomStatus: () => Promise<ClassroomStatus>;
@@ -36,7 +37,7 @@ export interface AppBridge {
   copyText?: (text: string) => Promise<boolean>;
 }
 
-export interface AppProps {
+interface AppProps {
   storageClient?: ReturnType<typeof createStorageClient>;
   bridge?: AppBridge;
   evaluateAi?: typeof evaluateSubmission;
@@ -52,22 +53,24 @@ const DEFAULT_CLASSROOM_STATUS: ClassroomStatus = {
   studentKey: null,
 };
 
+async function writeClipboardText(text: string): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const defaultBridge: AppBridge = {
   getClassroomStatus: () => getClassroomStatus(),
   captureActiveTabScreenshot: () => captureActiveTabScreenshot(),
   applyToClassroomWithFallback: (payload) => applyToClassroomWithFallback(payload),
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
-  copyText: async (text: string) => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  },
+  copyText: writeClipboardText,
 };
 
 let quickCommentCounter = 0;
@@ -82,10 +85,6 @@ function createQuickCommentId(existingComments: CommentItem[]): string {
   return candidate;
 }
 
-/**
- * Root Side Panel application shell managing storage state, live Classroom runtime events,
- * student-switch auto-reset, top-level navigation, and Grade / Manage tabs.
- */
 export function App({
   storageClient: storageClientProp,
   bridge: bridgeProp,
@@ -368,36 +367,11 @@ export function App({
     }).catch(() => {});
   };
 
-  const handleToggleAiExpanded = (expanded: boolean) => {
+  const updatePref = (patch: Partial<AppPreferences>) => {
     if (!bankRef.current) return;
     void enqueueBankUpdate((current) => ({
       ...current,
-      preferences: {
-        ...current.preferences,
-        aiPanelExpanded: expanded,
-      },
-    })).catch(() => {});
-  };
-
-  const handleToggleAutoPostComment = (enabled: boolean) => {
-    if (!bankRef.current) return;
-    void enqueueBankUpdate((current) => ({
-      ...current,
-      preferences: {
-        ...current.preferences,
-        autoPostComment: enabled,
-      },
-    })).catch(() => {});
-  };
-
-  const handleToggleAutoNextStudent = (enabled: boolean) => {
-    if (!bankRef.current) return;
-    void enqueueBankUpdate((current) => ({
-      ...current,
-      preferences: {
-        ...current.preferences,
-        autoNextStudent: enabled,
-      },
+      preferences: { ...current.preferences, ...patch },
     })).catch(() => {});
   };
 
@@ -435,20 +409,8 @@ export function App({
     return created;
   };
 
-  const handleCopyText = async (text: string): Promise<boolean> => {
-    if (bridge.copyText) {
-      return bridge.copyText(text);
-    }
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  };
+  const handleCopyText = (text: string): Promise<boolean> =>
+    bridge.copyText ? bridge.copyText(text) : writeClipboardText(text);
 
   const handleOpenAiSettings = () => {
     setManageSubView('ai');
@@ -494,9 +456,9 @@ export function App({
               resetSignal={resetSignal}
               onSelectSubject={handleSelectSubject}
               onSelectAssignment={handleSelectAssignment}
-              onToggleAiExpanded={handleToggleAiExpanded}
-              onToggleAutoPostComment={handleToggleAutoPostComment}
-              onToggleAutoNextStudent={handleToggleAutoNextStudent}
+              onToggleAiExpanded={(v) => updatePref({ aiPanelExpanded: v })}
+              onToggleAutoPostComment={(v) => updatePref({ autoPostComment: v })}
+              onToggleAutoNextStudent={(v) => updatePref({ autoNextStudent: v })}
               onQuickAddComment={handleQuickAddComment}
               onApplyToClassroom={(payload) => bridge.applyToClassroomWithFallback(payload)}
               onCopyText={handleCopyText}

@@ -23,7 +23,7 @@ type RuntimeMessageListener = (
   sendResponse: (response?: unknown) => void,
 ) => void;
 
-export interface RuntimeEventSource {
+interface RuntimeEventSource {
   addListener(listener: RuntimeMessageListener): void;
   removeListener(listener: RuntimeMessageListener): void;
 }
@@ -208,9 +208,6 @@ function buildOutcomeSummary(
   };
 }
 
-/**
- * Queries the active tab's Google Classroom grading readiness via the background worker.
- */
 export async function getClassroomStatus(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<ClassroomStatus> {
@@ -225,9 +222,6 @@ export async function getClassroomStatus(
   }
 }
 
-/**
- * Captures the currently active browser tab screenshot via the background worker.
- */
 export async function captureActiveTabScreenshot(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<CaptureTabResult> {
@@ -253,9 +247,6 @@ function buildRuntimeErrorResult(payload: FillClassroomPayload): FillResult {
   };
 }
 
-/**
- * Sends grade & comment values to Classroom and copies the comment to clipboard if filling fails.
- */
 export async function applyToClassroomWithFallback(
   payload: FillClassroomPayload,
   clipboardWriter: ClipboardWriter = defaultClipboardWriter,
@@ -296,9 +287,6 @@ export async function applyToClassroomWithFallback(
   };
 }
 
-/**
- * Subscribes to `CLASSROOM_STATE_UPDATED` runtime events and returns an unsubscribe callback.
- */
 export function subscribeClassroomUpdates(
   handler: (status: ClassroomStatus) => void,
   eventSource?: RuntimeEventSource,

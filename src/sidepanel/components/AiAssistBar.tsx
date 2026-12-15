@@ -3,7 +3,7 @@ import { ATTACHMENT_LIMITS } from '../../ai/fileReader';
 import type { AiConfig, AiEvaluationResult, EvaluationAttachment } from '../../core/types';
 import { ChevronIcon, CloseIcon } from './uiHelpers';
 
-export interface AiAssistBarProps {
+interface AiAssistBarProps {
   aiConfig: AiConfig;
   expanded?: boolean;
   onToggleExpanded?: (next: boolean) => void;
@@ -25,9 +25,6 @@ export interface AiAssistBarProps {
 const ACCEPTED_FILE_EXTENSIONS =
   '.png,.jpg,.jpeg,.webp,.pdf,.py,.c,.cpp,.h,.hpp,.java,.js,.jsx,.ts,.tsx,.html,.css,.sql,.json,.md,.txt,.csv,.xml,.yaml,.yml';
 
-/**
- * Checks whether the active AI provider has the minimum required configuration.
- */
 export function isAiConfigured(config: AiConfig): boolean {
   if (config.provider === 'gemini') {
     return config.geminiApiKey.trim().length > 0;
@@ -35,10 +32,7 @@ export function isAiConfigured(config: AiConfig): boolean {
   return config.localBaseUrl.trim().length > 0 && config.localModel.trim().length > 0;
 }
 
-/**
- * Formats byte counts cleanly into KB or MB labels for attachment chips.
- */
-export function formatAttachmentSize(sizeBytes: number): string {
+function formatAttachmentSize(sizeBytes: number): string {
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
     return '0 KB';
   }
@@ -81,10 +75,6 @@ function kindBadgeLabel(kind: EvaluationAttachment['kind']): string {
   return 'โค้ด';
 }
 
-/**
- * Collapsible AI submission evaluation panel supporting tab capture, file upload,
- * drag-and-drop, Ctrl+V image paste, and grounded Thai feedback suggestions.
- */
 export function AiAssistBar({
   aiConfig,
   expanded,

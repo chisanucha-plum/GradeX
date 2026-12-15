@@ -23,7 +23,6 @@ import type { ApplyOutcome } from '../chromeBridge';
 import { AiAssistBar, isAiConfigured } from './AiAssistBar';
 import { ChevronIcon, formatScorePill } from './uiHelpers';
 
-/** Input passed to `onQuickAddComment` when creating a comment inline from GradeTab. */
 export interface QuickAddCommentInput {
   text: string;
   scope: CommentScope;
@@ -33,7 +32,6 @@ export interface QuickAddCommentInput {
   scoreValue: number;
 }
 
-/** Props contract for `GradeTab` consumed by `App.tsx` and component tests. */
 export interface GradeTabProps {
   bank: GradingBankData;
   aiConfig: AiConfig;
@@ -159,11 +157,6 @@ function CommentGroupSection({
   );
 }
 
-/**
- * Primary grading workspace inside the Side Panel: subject/assignment context,
- * collapsible AI Assist Bar, 3-tier comment selection, inline quick-add,
- * deterministic hybrid scoring, live editable preview, and safe Classroom fill actions.
- */
 export function GradeTab({
   bank,
   aiConfig,

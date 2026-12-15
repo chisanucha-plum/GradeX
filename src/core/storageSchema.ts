@@ -27,6 +27,10 @@ const SEED_ASSIGNMENT_ID = 'assign-python-string-loop';
 const MAX_CONTEXT_MAPPINGS = 100;
 const FORBIDDEN_MAPPING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+function isSafeMappingKey(key: string): boolean {
+  return key.trim().length > 0 && !FORBIDDEN_MAPPING_KEYS.has(key);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -115,12 +119,7 @@ function clonePreferences(
   if (prefs.contextMappings !== undefined) {
     const cleaned: Record<string, ContextMapping> = {};
     for (const [key, entry] of Object.entries(prefs.contextMappings)) {
-      if (
-        !key.trim() ||
-        FORBIDDEN_MAPPING_KEYS.has(key) ||
-        !entry ||
-        typeof entry.subjectId !== 'string'
-      ) {
+      if (!isSafeMappingKey(key) || !entry || typeof entry.subjectId !== 'string') {
         continue;
       }
       if (validSubjectIds && !validSubjectIds.has(entry.subjectId)) {
@@ -177,7 +176,6 @@ function sanitizeGradingBank(data: GradingBankData): GradingBankData {
   };
 }
 
-/** Creates the first-launch grading bank seeded with Spec §3.3 examples. */
 export function createSeedGradingBank(): GradingBankData {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -269,7 +267,6 @@ export function createSeedGradingBank(): GradingBankData {
   };
 }
 
-/** Creates the default AI configuration stored separately from the grading bank. */
 export function createDefaultAiConfig(): AiConfig {
   return {
     provider: 'gemini',
@@ -745,8 +742,7 @@ export function mergeGradingBank(
         break;
       }
       if (
-        !key.trim() ||
-        FORBIDDEN_MAPPING_KEYS.has(key) ||
+        !isSafeMappingKey(key) ||
         Object.prototype.hasOwnProperty.call(mergedMappings, key) ||
         !entry ||
         typeof entry.subjectId !== 'string'

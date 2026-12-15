@@ -124,9 +124,6 @@ function extractDenominatorFromText(text: string | null | undefined): number | n
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-/**
- * Checks element and ancestor visibility in a jsdom-safe way without relying on layout dimensions.
- */
 export function isElementVisible(el: Element): boolean {
   if (el.tagName === 'INPUT' && (el.getAttribute('type') ?? '').trim().toLowerCase() === 'hidden') {
     return false;
@@ -143,45 +140,9 @@ export function isElementVisible(el: Element): boolean {
   if (el.hasAttribute('readonly') || el.getAttribute('aria-readonly')?.toLowerCase() === 'true') {
     return false;
   }
-
-  const win = el.ownerDocument?.defaultView ?? null;
-  let current: Element | null = el;
-
-  while (current) {
-    if (current.hasAttribute('hidden')) {
-      return false;
-    }
-    if (current.getAttribute('aria-hidden')?.toLowerCase() === 'true') {
-      return false;
-    }
-
-    const htmlEl = current as HTMLElement;
-    const inlineDisplay = htmlEl.style?.display?.toLowerCase();
-    const inlineVisibility = htmlEl.style?.visibility?.toLowerCase();
-    if (inlineDisplay === 'none' || inlineVisibility === 'hidden' || inlineVisibility === 'collapse') {
-      return false;
-    }
-
-    if (win) {
-      const computed = win.getComputedStyle(current);
-      if (
-        computed.display === 'none' ||
-        computed.visibility === 'hidden' ||
-        computed.visibility === 'collapse'
-      ) {
-        return false;
-      }
-    }
-
-    current = current.parentElement;
-  }
-
-  return true;
+  return isElementDisplayed(el);
 }
 
-/**
- * Extracts max score denominator (e.g., `/10`, `/100`) near the grade input.
- */
 export function detectMaxScore(doc: Document, gradeInput?: HTMLInputElement | null): number | null {
   const target = gradeInput === undefined ? findGradeInput(doc) : gradeInput;
   if (!target) {
@@ -216,9 +177,6 @@ export function detectMaxScore(doc: Document, gradeInput?: HTMLInputElement | nu
   return null;
 }
 
-/**
- * Finds the active numeric grade input in Thai or English Google Classroom Grader UI.
- */
 export function findGradeInput(doc: Document): HTMLInputElement | null {
   const candidates = Array.from(doc.querySelectorAll('input')).filter(
     (input) => isElementVisible(input) && !isExcludedGradeInput(input),
@@ -377,9 +335,6 @@ function isElementDisplayed(el: Element): boolean {
   return true;
 }
 
-/**
- * Returns true if a button is visible and interactive (neither disabled nor aria-disabled="true").
- */
 export function isButtonEnabled(el: Element): boolean {
   if (!isElementDisplayed(el)) {
     return false;
@@ -466,29 +421,29 @@ function getButtonLabelBundle(el: Element): string {
     .join(' ');
 }
 
+const STUDENT_COMBOBOX_SELECTORS = [
+  'header [role="combobox"], header button[aria-haspopup="listbox"]',
+  '[role="banner"] [role="combobox"], [role="banner"] button[aria-haspopup="listbox"]',
+  '[role="combobox"], button[aria-haspopup="listbox"]',
+];
+
+function isSearchControl(el: Element): boolean {
+  const desc = getDescriptorText(el);
+  return desc.includes('ค้นหา') || desc.includes('search');
+}
+
 function findStudentSelectorControl(doc: Document): Element | null {
-  const selectors = [
-    'header [role="combobox"], header button[aria-haspopup="listbox"]',
-    '[role="banner"] [role="combobox"], [role="banner"] button[aria-haspopup="listbox"]',
-    '[role="combobox"], button[aria-haspopup="listbox"]',
-  ];
-  for (const selector of selectors) {
-    const candidates = Array.from(doc.querySelectorAll(selector));
-    for (const el of candidates) {
+  for (const selector of STUDENT_COMBOBOX_SELECTORS) {
+    for (const el of Array.from(doc.querySelectorAll(selector))) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
-      if (!isElementDisplayed(el)) continue;
-      const desc = getDescriptorText(el);
-      if (desc.includes('ค้นหา') || desc.includes('search')) continue;
+      if (!isElementDisplayed(el) || isSearchControl(el)) continue;
       return el;
     }
   }
   return null;
 }
 
-/**
- * Finds Google Classroom's Next Student (`>`) navigation button in EN/TH or right next to the
- * student selector, strictly excluding Return (`ส่งคืน`), Previous, and attachment navigation.
- */
+// Excludes Return, Previous, and attachment navigation so auto-next never triggers destructive clicks.
 export function findNextStudentButton(doc: Document): HTMLElement | null {
   const root = doc.body ?? doc.documentElement;
   if (!root) return null;
@@ -662,29 +617,18 @@ function detectStudentName(doc: Document): string {
   const selectors = [
     '[data-student-name]',
     '[data-student-id]',
-    'header [role="combobox"], header button[aria-haspopup="listbox"]',
-    '[role="banner"] [role="combobox"], [role="banner"] button[aria-haspopup="listbox"]',
+    ...STUDENT_COMBOBOX_SELECTORS.slice(0, 2),
     '[aria-label*="นักเรียน"], [aria-label*="student" i]',
-    '[role="combobox"], button[aria-haspopup="listbox"]',
+    STUDENT_COMBOBOX_SELECTORS[2],
   ];
 
   for (const selector of selectors) {
-    const elements = Array.from(doc.querySelectorAll(selector));
-    for (const el of elements) {
-      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-        continue;
-      }
-      if (!isElementVisible(el)) {
-        continue;
-      }
-      const descriptor = getDescriptorText(el);
-      if (descriptor.includes('ค้นหา') || descriptor.includes('search')) {
-        continue;
-      }
+    for (const el of Array.from(doc.querySelectorAll(selector))) {
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
+      if (!isElementVisible(el) || isSearchControl(el)) continue;
 
       if (el.tagName === 'SELECT') {
-        const select = el as HTMLSelectElement;
-        const selected = select.selectedOptions?.[0]?.textContent?.trim();
+        const selected = (el as HTMLSelectElement).selectedOptions?.[0]?.textContent?.trim();
         if (selected) return selected;
         continue;
       }
@@ -711,9 +655,6 @@ function isClassroomUrl(href: string): URL | null {
   }
 }
 
-/**
- * Computes a student/submission identity key from Classroom URL and active student header.
- */
 export function detectStudentKey(doc: Document, href: string): string | null {
   const url = isClassroomUrl(href);
   if (!url) {
@@ -753,11 +694,6 @@ function findPrivateCommentCard(
   return best;
 }
 
-/**
- * Detects whether the active Classroom submission displays a late status badge
- * (e.g. `Done late`, `Turned in late`, `ส่งช้า`, `เสร็จสิ้นล่าช้า`), ignoring navs,
- * student listboxes, links/filenames, and Private Comment content.
- */
 export function detectLateSubmission(
   doc: Document,
   gradeInput?: HTMLInputElement | null,
@@ -835,10 +771,6 @@ function cleanDocumentTitle(rawTitle: string): string {
     .trim();
 }
 
-/**
- * Extracts active course and assignment titles from Google Classroom header breadcrumbs
- * and document.title, ignoring left-sidebar class lists.
- */
 export function detectClassroomContext(
   doc: Document,
   href: string,
@@ -932,9 +864,6 @@ export function detectClassroomContext(
   return { courseTitle, assignmentTitle };
 }
 
-/**
- * Inspects the active document + URL to report Classroom grading readiness.
- */
 export function inspectClassroomPage(doc: Document, href: string): ClassroomStatus {
   if (!isClassroomUrl(href)) {
     return {

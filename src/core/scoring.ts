@@ -1,7 +1,6 @@
 import type { CommentItem, ScoringBase } from './types';
 
-/** Input parameters for deterministic hybrid score calculation. */
-export interface ScoreCalculationInput {
+interface ScoreCalculationInput {
   maxScore: number;
   scoringBase: ScoringBase;
   selectedComments: CommentItem[];
@@ -9,20 +8,17 @@ export interface ScoreCalculationInput {
   extraDeduction?: number;
 }
 
-/** Result of hybrid score calculation including provenance. */
-export interface ScoreCalculationResult {
+interface ScoreCalculationResult {
   score: number;
   source: 'manual' | 'set' | 'calculated';
   appliedCommentId?: string;
 }
 
-/** Rounds a score to at most 2 decimal places, normalizing -0 to 0. */
 export function roundScore(value: number): number {
   const rounded = Math.round(value * 100) / 100;
   return rounded === 0 ? 0 : rounded;
 }
 
-/** Clamps a score into [0, Math.max(0, maxScore)] and rounds to 2 decimal places. */
 export function clampScore(value: number, maxScore: number): number {
   const safeMax = Number.isFinite(maxScore) ? Math.max(0, maxScore) : 0;
   if (Number.isNaN(value)) {
@@ -85,10 +81,6 @@ export function calculateHybridScore(input: ScoreCalculationInput): ScoreCalcula
   };
 }
 
-/**
- * Parses a raw score input string into a non-negative rounded number,
- * or null when empty, incomplete ('-'), or non-numeric/non-finite.
- */
 export function parseScoreInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (trimmed === '' || trimmed === '-' || trimmed === '+') {

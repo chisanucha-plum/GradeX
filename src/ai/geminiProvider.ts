@@ -11,10 +11,9 @@ import {
   type Subject,
 } from '../core/types';
 
-export type GeminiInteractionParams =
+type GeminiInteractionParams =
   Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
 
-/** Minimal client abstraction over `@google/genai` Interactions API for testability. */
 export interface GeminiClientLike {
   interactions: {
     create(params: GeminiInteractionParams): Promise<{ output_text?: string | null }>;
