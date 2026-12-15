@@ -450,7 +450,7 @@ describe('GradeTab', () => {
     // Zero comments checked, no AI badges, and no stale summary on Student B
     const checkedBoxes = screen
       .getAllByRole('checkbox')
-      .filter((el) => (el as HTMLInputElement).checked);
+      .filter((el) => el.classList.contains('comment-checkbox') && (el as HTMLInputElement).checked);
     expect(checkedBoxes).toHaveLength(0);
     expect(screen.queryByText('ผลประเมินของนักเรียน A ที่มาช้า')).not.toBeInTheDocument();
     expect(screen.queryByText('AI')).not.toBeInTheDocument();
@@ -725,7 +725,7 @@ describe('GradeTab', () => {
     expect(screen.queryByRole('checkbox', { name: /คอมเมนต์นักเรียนคนแรก/ })).not.toBeInTheDocument();
     const checkedBoxes = screen
       .getAllByRole('checkbox')
-      .filter((el) => (el as HTMLInputElement).checked);
+      .filter((el) => el.classList.contains('comment-checkbox') && (el as HTMLInputElement).checked);
     expect(checkedBoxes).toHaveLength(0);
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
     expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
@@ -874,6 +874,76 @@ describe('GradeTab', () => {
         autoNextStudent: true,
       }),
     );
+  });
+
+  it('disables sending comments when กรอกคอมเมนต์ is unchecked while still computing score and supporting autoNextStudent', async () => {
+    const user = userEvent.setup();
+    const bank = createSeedGradingBank();
+    const onToggleFillCommentEnabled = vi.fn();
+    const onApplyToClassroom = vi.fn().mockResolvedValue({
+      result: {
+        gradeFilled: true,
+        commentFilled: false,
+        movedToNextStudent: true,
+        gradeSkipped: false,
+        commentSkipped: true,
+        detectedMaxScore: 10,
+      },
+      copiedToClipboard: false,
+      notice: 'กรอกคะแนนแล้ว • ไปคนถัดไป',
+      tone: 'success' as const,
+    });
+
+    const { rerender } = render(
+      <GradeTab
+        {...makeProps({
+          bank,
+          onToggleFillCommentEnabled,
+          onApplyToClassroom,
+        })}
+      />,
+    );
+
+    const fillCommentToggle = screen.getByRole('checkbox', { name: 'กรอกคอมเมนต์' });
+    expect(fillCommentToggle).toBeChecked();
+
+    await user.click(fillCommentToggle);
+    expect(onToggleFillCommentEnabled).toHaveBeenCalledWith(false);
+
+    rerender(
+      <GradeTab
+        {...makeProps({
+          bank: {
+            ...bank,
+            preferences: {
+              ...bank.preferences,
+              fillCommentEnabled: false,
+              autoPostComment: true,
+              autoNextStudent: true,
+            },
+          },
+          onToggleFillCommentEnabled,
+          onApplyToClassroom,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('checkbox', { name: 'กรอกคอมเมนต์' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'โพสต์ทันที' })).toBeDisabled();
+    expect(screen.getByText(/ปิดส่งคอมเมนต์/)).toBeInTheDocument();
+
+    // Ticking a -2 comment still deducts score from 10 to 8, but Done sends empty commentText
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8');
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onApplyToClassroom).toHaveBeenCalledWith({
+      score: 8,
+      commentText: '',
+      commentFillMode: 'append',
+      autoPostComment: false,
+      autoNextStudent: true,
+    });
   });
 
   it('auto-deducts late penalty on Done late without adding comment text, supports 1-click exempt, and resets on resetSignal', async () => {

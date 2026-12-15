@@ -59,6 +59,7 @@ export interface AppPreferences {
   lastSelectedSubjectId?: string;
   lastSelectedAssignmentId?: string;
   aiPanelExpanded?: boolean;
+  fillCommentEnabled?: boolean;
   autoPostComment?: boolean;
   autoNextStudent?: boolean;
   autoLatePenaltyEnabled?: boolean;

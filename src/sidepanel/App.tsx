@@ -457,6 +457,7 @@ export function App({
               onSelectSubject={handleSelectSubject}
               onSelectAssignment={handleSelectAssignment}
               onToggleAiExpanded={(v) => updatePref({ aiPanelExpanded: v })}
+              onToggleFillCommentEnabled={(v) => updatePref({ fillCommentEnabled: v })}
               onToggleAutoPostComment={(v) => updatePref({ autoPostComment: v })}
               onToggleAutoNextStudent={(v) => updatePref({ autoNextStudent: v })}
               onQuickAddComment={handleQuickAddComment}

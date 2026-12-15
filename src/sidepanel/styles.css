@@ -945,6 +945,16 @@ textarea:focus-visible,
   font-size: 12px;
 }
 
+.switch-row--disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.textarea--muted {
+  opacity: 0.55;
+  background: var(--bg-subtle);
+}
+
 .dock-actions {
   display: grid;
   grid-template-columns: 1fr auto auto;

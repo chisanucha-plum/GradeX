@@ -40,6 +40,7 @@ export interface GradeTabProps {
   onSelectSubject: (subjectId: string) => void;
   onSelectAssignment: (assignmentId: string | undefined) => void;
   onToggleAiExpanded?: (expanded: boolean) => void;
+  onToggleFillCommentEnabled?: (enabled: boolean) => void;
   onToggleAutoPostComment?: (enabled: boolean) => void;
   onToggleAutoNextStudent?: (enabled: boolean) => void;
   onQuickAddComment: (input: QuickAddCommentInput) => CommentItem | Promise<CommentItem>;
@@ -165,6 +166,7 @@ export function GradeTab({
   onSelectSubject,
   onSelectAssignment,
   onToggleAiExpanded,
+  onToggleFillCommentEnabled,
   onToggleAutoPostComment,
   onToggleAutoNextStudent,
   onQuickAddComment,
@@ -731,6 +733,8 @@ export function GradeTab({
     });
   };
 
+  const fillCommentEnabled = bank.preferences.fillCommentEnabled !== false;
+
   const handleApplyToClassroom = async () => {
     if (isApplying) return;
     const epoch = requestEpochRef.current;
@@ -738,9 +742,9 @@ export function GradeTab({
     try {
       const outcome = await onApplyToClassroom({
         score: scoreResult.score,
-        commentText: previewText,
+        commentText: fillCommentEnabled ? previewText : '',
         commentFillMode: bank.preferences.commentFillMode,
-        autoPostComment: Boolean(bank.preferences.autoPostComment),
+        autoPostComment: fillCommentEnabled && Boolean(bank.preferences.autoPostComment),
         autoNextStudent: Boolean(bank.preferences.autoNextStudent),
       });
       if (epoch !== requestEpochRef.current) return;
@@ -1126,7 +1130,9 @@ export function GradeTab({
         <div>
           <div className="preview-header">
             <label htmlFor="grade-comment-preview" className="field-label">
-              ข้อความคอมเมนต์ที่จะกรอก
+              {fillCommentEnabled
+                ? 'ข้อความคอมเมนต์ที่จะกรอก'
+                : 'ข้อความคอมเมนต์ (ปิดส่งคอมเมนต์ — กรอกเฉพาะคะแนน)'}
             </label>
             {isPreviewCustom ? (
               <button
@@ -1144,7 +1150,7 @@ export function GradeTab({
           <textarea
             id="grade-comment-preview"
             rows={3}
-            className="textarea"
+            className={`textarea${fillCommentEnabled ? '' : ' textarea--muted'}`}
             placeholder="เลือกคอมเมนต์ด้านบน หรือพิมพ์ข้อความที่ต้องการ..."
             value={previewText}
             onChange={(e) => {
@@ -1167,11 +1173,23 @@ export function GradeTab({
         <div className="dock-toggles">
           <label
             className="switch-row switch-row--compact"
+            title="เอาออกเพื่อกรอกเฉพาะคะแนนโดยไม่ส่งคอมเมนต์ (เหมาะสำหรับสอบ)"
+          >
+            <input
+              type="checkbox"
+              checked={fillCommentEnabled}
+              onChange={(e) => onToggleFillCommentEnabled?.(e.target.checked)}
+            />
+            <span>กรอกคอมเมนต์</span>
+          </label>
+          <label
+            className={`switch-row switch-row--compact${fillCommentEnabled ? '' : ' switch-row--disabled'}`}
             title="กด Post คอมเมนต์อัตโนมัติ (ไม่กด Return)"
           >
             <input
               type="checkbox"
-              checked={Boolean(bank.preferences.autoPostComment)}
+              disabled={!fillCommentEnabled}
+              checked={fillCommentEnabled && Boolean(bank.preferences.autoPostComment)}
               onChange={(e) => onToggleAutoPostComment?.(e.target.checked)}
             />
             <span>โพสต์ทันที</span>

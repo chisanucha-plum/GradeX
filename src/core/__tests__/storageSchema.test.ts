@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   createDefaultAiConfig,
@@ -57,12 +59,20 @@ describe('createSeedGradingBank & createDefaultAiConfig', () => {
     expect(pythonSubject.defaultMaxScore).toBe(10);
     expect(pythonSubject.defaultScoringBase).toBe('max');
 
-    expect(seed.assignments).toHaveLength(1);
+    expect(seed.assignments).toHaveLength(2);
     const sampleLab = seed.assignments[0];
     expect(sampleLab.name).toBe('Lab ตัวอย่าง - String & Loop');
     expect(sampleLab.subjectId).toBe(pythonSubject.id);
 
-    expect(seed.comments).toHaveLength(6);
+    const midtermExam = seed.assignments[1];
+    expect(midtermExam.name).toBe('สอบกลางภาค');
+    expect(midtermExam.subjectId).toBe(pythonSubject.id);
+    expect(midtermExam.maxScore).toBe(10);
+    expect(midtermExam.rubricContext).toContain('1.1');
+    expect(midtermExam.rubricContext).toContain('1.7');
+    expect(midtermExam.rubricContext).toContain('ครึ่งเดียว');
+
+    expect(seed.comments).toHaveLength(17);
 
     const globalComment = seed.comments.find((c) => c.scope === 'global');
     expect(globalComment).toMatchObject({
@@ -96,9 +106,11 @@ describe('createSeedGradingBank & createDefaultAiConfig', () => {
       ]),
     );
 
-    const assignmentComments = seed.comments.filter((c) => c.scope === 'assignment');
-    expect(assignmentComments).toHaveLength(3);
-    expect(assignmentComments.map((c) => ({
+    const sampleLabComments = seed.comments.filter(
+      (c) => c.scope === 'assignment' && c.assignmentId === sampleLab.id,
+    );
+    expect(sampleLabComments).toHaveLength(3);
+    expect(sampleLabComments.map((c) => ({
       text: c.text,
       subjectId: c.subjectId,
       assignmentId: c.assignmentId,
@@ -127,6 +139,22 @@ describe('createSeedGradingBank & createDefaultAiConfig', () => {
           scoreMode: 'none',
           scoreValue: 0,
         },
+      ]),
+    );
+
+    const midtermComments = seed.comments.filter(
+      (c) => c.scope === 'assignment' && c.assignmentId === midtermExam.id,
+    );
+    expect(midtermComments).toHaveLength(11);
+    expect(midtermComments.every((c) => c.scoreMode === 'none' && c.scoreValue === 0)).toBe(true);
+    expect(midtermComments.map((c) => c.text)).toEqual(
+      expect.arrayContaining([
+        'ไม่ส่งภาพโค้ดโปรแกรมทั้งหมด',
+        'ไม่ส่งภาพผลลัพธ์ของโปรแกรม',
+        'ข้อมูลเหมือนกันทุกประการ (ได้ครึ่งคะแนน)',
+        '1.1 คำนวณปีเกิด ค.ศ. ผิด',
+        '1.7 คำนวณเงินเดือนสุทธิผิด',
+        'อธิบาย f',
       ]),
     );
 
@@ -396,17 +424,17 @@ describe('mergeGradingBank', () => {
     ]);
     expect(merged.subjects[0].defaultMaxScore).toBe(10);
 
-    // Assignments: existing Lab + Lab Dictionary (remapped to existing Python subject) + Java Lab
+    // Assignments: existing Lab + Midterm + Lab Dictionary (remapped to existing Python subject) + Java Lab
     expect(merged.assignments.map((a) => a.id)).toEqual([
-      existing.assignments[0].id,
+      ...existing.assignments.map((a) => a.id),
       'assign-python-dict',
       'assign-java-class',
     ]);
     const dictLab = merged.assignments.find((a) => a.id === 'assign-python-dict')!;
     expect(dictLab.subjectId).toBe(existing.subjects[0].id);
 
-    // Comments: 6 existing + 3 new, existing global comment kept at scoreValue 2
-    expect(merged.comments).toHaveLength(9);
+    // Comments: existing + 3 new, existing global comment kept at scoreValue 2
+    expect(merged.comments).toHaveLength(existing.comments.length + 3);
     expect(merged.comments.find((c) => c.id === existing.comments[0].id)?.scoreValue).toBe(2);
     const dictComment = merged.comments.find((c) => c.id === 'cmt-python-dict-missing')!;
     expect(dictComment.subjectId).toBe(existing.subjects[0].id);
@@ -453,7 +481,7 @@ describe('mergeGradingBank', () => {
     };
 
     const merged = mergeGradingBank(existing, incoming);
-    expect(merged.assignments).toHaveLength(2);
+    expect(merged.assignments).toHaveLength(existing.assignments.length + 1);
     const webAssignment = merged.assignments.find((a) => a.subjectId === 'subj-web')!;
     expect(webAssignment.id).not.toBe(existing.assignments[0].id);
     const webComment = merged.comments.find((c) => c.id === 'cmt-web-alt')!;
@@ -766,6 +794,78 @@ describe('mergeGradingBank', () => {
     });
     expect(bad.ok).toBe(false);
   });
+
+  it('validates and preserves fillCommentEnabled preference and rejects non-boolean values', () => {
+    const base = createSeedGradingBank();
+    const examMode: GradingBankData = {
+      ...base,
+      preferences: { ...base.preferences, fillCommentEnabled: false },
+    };
+    const exported = serializeGradingBankExport(examMode);
+    const parsed = validateGradingBank(JSON.parse(exported));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.preferences.fillCommentEnabled).toBe(false);
+    }
+
+    const bad = validateGradingBank({
+      ...base,
+      preferences: { ...base.preferences, fillCommentEnabled: 0 },
+    });
+    expect(bad.ok).toBe(false);
+  });
+
+  it('ships a valid Merge-ready templates/midterm-exam.json that attaches สอบกลางภาค without duplicating existing subject or losing comments', () => {
+    const templatePath = path.resolve(process.cwd(), 'templates', 'midterm-exam.json');
+    const raw = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+    const validated = validateGradingBank(raw);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+
+    // Simulate an existing teacher bank before midterm existed (with a custom comment)
+    const oldBank: GradingBankData = {
+      schemaVersion: SCHEMA_VERSION,
+      subjects: [
+        {
+          id: 'subj-existing-py',
+          name: 'Python พื้นฐาน',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        {
+          id: 'asn-existing-if',
+          subjectId: 'subj-existing-py',
+          name: 'คำสั่ง if',
+          order: 0,
+        },
+      ],
+      comments: [
+        {
+          id: 'cmt-custom-else',
+          text: 'ยังไม่มี else',
+          scope: 'assignment',
+          subjectId: 'subj-existing-py',
+          assignmentId: 'asn-existing-if',
+          scoreMode: 'deduct',
+          scoreValue: 2,
+          order: 0,
+        },
+      ],
+      preferences: createSeedGradingBank().preferences,
+    };
+
+    const merged = mergeGradingBank(oldBank, validated.data);
+    expect(merged.subjects).toHaveLength(1);
+    expect(merged.assignments.map((a) => a.name)).toEqual(['คำสั่ง if', 'สอบกลางภาค']);
+    expect(merged.comments.some((c) => c.text === 'ยังไม่มี else')).toBe(true);
+    const midterm = merged.assignments.find((a) => a.name === 'สอบกลางภาค')!;
+    const midtermComments = merged.comments.filter((c) => c.assignmentId === midterm.id);
+    expect(midtermComments).toHaveLength(11);
+    expect(validateGradingBank(merged).ok).toBe(true);
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {
@@ -839,10 +939,9 @@ describe('deleteSubjectCascade & deleteAssignmentCascade', () => {
     const after = deleteAssignmentCascade(bank, sampleLabId);
 
     expect(after.subjects).toHaveLength(1);
-    expect(after.assignments).toHaveLength(0);
-    // Global (1) + Subject (2) remain; Assignment (3) removed
-    expect(after.comments).toHaveLength(3);
-    expect(after.comments.every((c) => c.scope !== 'assignment')).toBe(true);
+    expect(after.assignments.some((a) => a.id === sampleLabId)).toBe(false);
+    expect(after.assignments).toHaveLength(base.assignments.length - 1);
+    expect(after.comments.some((c) => c.assignmentId === sampleLabId)).toBe(false);
     expect(after.preferences.lastSelectedSubjectId).toBe(pythonSubjectId);
     expect(after.preferences.lastSelectedAssignmentId).toBeUndefined();
     expect(validateGradingBank(after).ok).toBe(true);

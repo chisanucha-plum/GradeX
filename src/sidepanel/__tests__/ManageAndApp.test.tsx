@@ -355,8 +355,10 @@ describe('ManageTab & App integration', () => {
     );
     await waitFor(() => {
       const bank = harness.store.gradingBank as GradingBankData;
-      expect(bank.assignments).toHaveLength(0);
-      expect(bank.comments.some((c) => c.scope === 'assignment')).toBe(false);
+      expect(bank.assignments.some((a) => a.name === 'Lab ตัวอย่าง - String & Loop')).toBe(false);
+      expect(
+        bank.comments.some((c) => c.assignmentId === 'assign-python-string-loop'),
+      ).toBe(false);
       expect(bank.subjects).toHaveLength(1);
       expect(bank.comments.some((c) => c.text === 'ส่งงานไม่ครบ')).toBe(true);
     });
@@ -933,7 +935,7 @@ describe('ManageTab & App integration', () => {
       screen.queryByRole('alertdialog', { name: 'ยืนยันการลบรายวิชา Python พื้นฐาน' }),
     ).not.toBeInTheDocument();
     expect((harness.store.gradingBank as GradingBankData).subjects).toHaveLength(1);
-    expect((harness.store.gradingBank as GradingBankData).assignments).toHaveLength(1);
+    expect((harness.store.gradingBank as GradingBankData).assignments).toHaveLength(2);
 
     // Confirm cascade-deletes subject + its assignment + subject/assignment comments, keeping global
     await user.click(screen.getByRole('button', { name: 'ลบรายวิชา Python พื้นฐาน' }));
@@ -1337,9 +1339,12 @@ describe('ManageTab & App integration', () => {
       />,
     );
 
-    const postToggle = await screen.findByRole('checkbox', { name: 'โพสต์ทันที' });
+    const fillCommentToggle = await screen.findByRole('checkbox', { name: 'กรอกคอมเมนต์' });
+    const postToggle = screen.getByRole('checkbox', { name: 'โพสต์ทันที' });
     const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' });
+    expect(fillCommentToggle).toBeChecked();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'สอบกลางภาค' })).toBeInTheDocument();
 
     await user.click(nextToggle);
     await waitFor(() => {
@@ -1353,6 +1358,12 @@ describe('ManageTab & App integration', () => {
       const saved = harness.store.gradingBank as GradingBankData;
       expect(saved.preferences.autoPostComment).toBe(true);
       expect(saved.preferences.autoNextStudent).toBe(true);
+    });
+
+    await user.click(fillCommentToggle);
+    await waitFor(() => {
+      const saved = harness.store.gradingBank as GradingBankData;
+      expect(saved.preferences.fillCommentEnabled).toBe(false);
     });
   });
 });

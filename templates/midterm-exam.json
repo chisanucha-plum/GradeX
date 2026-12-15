@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "subjects": [
+    {
+      "id": "subj-python-basics",
+      "name": "Python พื้นฐาน",
+      "defaultMaxScore": 10,
+      "defaultScoringBase": "max",
+      "order": 0
+    }
+  ],
+  "assignments": [
+    {
+      "id": "assign-python-midterm",
+      "subjectId": "subj-python-basics",
+      "name": "สอบกลางภาค",
+      "maxScore": 10,
+      "scoringBase": "max",
+      "rubricContext": "สอบปฏิบัติกลางภาค (Python)\nกติกาการส่งงาน:\n- ข้อ 2: ต้องส่งทั้งภาพโค้ดโปรแกรมทั้งหมด และภาพผลลัพธ์ของโปรแกรม\n- ข้อ 4: ข้อมูลที่เหมือนกันทุกประการจะได้คะแนนเพียงครึ่งเดียว แม้ว่าจะถูกทั้งหมด\n- แสดงผลครบตามรูปแบบ: ชื่อพนักงาน, นามสกุล, ปีเกิด (พ.ศ./ค.ศ.), อายุ, ตำแหน่ง, ที่อยู่/ซอย/แขวง-ตำบล/เขต-อำเภอ/จังหวัด, เงินเดือน 3 เดือน, เงินเดือนรวม, โบนัส %, โอที, เงินเดือนที่ได้รับสุทธิ\nรายการคำนวณ:\n1.1 คำนวณเพื่อเปลี่ยนปีเกิดจาก ปี พ.ศ. เป็น ค.ศ. (พ.ศ. - 543)\n1.2 คำนวณอายุ\n1.3 คำนวณหาเงินเดือนรวม (เดือนที่ 1 + 2 + 3)\n1.4 นักเรียนกำหนดตัวเลขสำหรับโบนัส (%) เอง\n1.5 คำนวณเงินโบนัสตามเงื่อนไข if: ถ้าเงินเดือนรวมตั้งแต่เกณฑ์ที่นักเรียนกำหนดขึ้นไป คิดโบนัสตาม % จากเงินเดือนรวม (ข้อ 1.3)\n1.6 เงื่อนไขคำนวณโอที: ถ้าโอทีตั้งแต่ชั่วโมงที่นักเรียนกำหนดขึ้นไป คิดตามอัตราบาทต่อชั่วโมงที่กำหนด\n1.7 คำนวณเงินเดือนที่ได้รับสุทธิทั้งหมด (เงินเดือนรวม + โบนัส + โอที)",
+      "order": 1
+    }
+  ],
+  "comments": [
+    {
+      "id": "cmt-global-incomplete",
+      "text": "ส่งงานไม่ครบ",
+      "scope": "global",
+      "scoreMode": "deduct",
+      "scoreValue": 2,
+      "order": 0
+    },
+    {
+      "id": "cmt-subj-no-c",
+      "text": "เรียน python ไม่ใช้ภาษา c",
+      "scope": "subject",
+      "subjectId": "subj-python-basics",
+      "scoreMode": "set",
+      "scoreValue": 0,
+      "order": 0
+    },
+    {
+      "id": "cmt-subj-thai-var",
+      "text": "ตัวแปรไม่ใช่ภาษาไทย",
+      "scope": "subject",
+      "subjectId": "subj-python-basics",
+      "scoreMode": "deduct",
+      "scoreValue": 1,
+      "order": 1
+    },
+    {
+      "id": "cmt-midterm-no-code-img",
+      "text": "ไม่ส่งภาพโค้ดโปรแกรมทั้งหมด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 0
+    },
+    {
+      "id": "cmt-midterm-no-output-img",
+      "text": "ไม่ส่งภาพผลลัพธ์ของโปรแกรม",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 1
+    },
+    {
+      "id": "cmt-midterm-duplicate-half",
+      "text": "ข้อมูลเหมือนกันทุกประการ (ได้ครึ่งคะแนน)",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 2
+    },
+    {
+      "id": "cmt-midterm-format-incomplete",
+      "text": "รูปแบบผลลัพธ์ไม่ครบตามโจทย์",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 3
+    },
+    {
+      "id": "cmt-midterm-1-1-year",
+      "text": "1.1 คำนวณปีเกิด ค.ศ. ผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 4
+    },
+    {
+      "id": "cmt-midterm-1-2-age",
+      "text": "1.2 คำนวณอายุผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 5
+    },
+    {
+      "id": "cmt-midterm-1-3-total-salary",
+      "text": "1.3 คำนวณเงินเดือนรวมผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 6
+    },
+    {
+      "id": "cmt-midterm-1-5-bonus",
+      "text": "1.4-1.5 เงื่อนไข/คำนวณโบนัสผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 7
+    },
+    {
+      "id": "cmt-midterm-1-6-ot",
+      "text": "1.6 เงื่อนไข/คำนวณโอทีผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 8
+    },
+    {
+      "id": "cmt-midterm-1-7-net",
+      "text": "1.7 คำนวณเงินเดือนสุทธิผิด",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 9
+    },
+    {
+      "id": "cmt-midterm-explain-f",
+      "text": "อธิบาย f",
+      "scope": "assignment",
+      "subjectId": "subj-python-basics",
+      "assignmentId": "assign-python-midterm",
+      "scoreMode": "none",
+      "scoreValue": 0,
+      "order": 10
+    }
+  ],
+  "preferences": {
+    "separator": "bullet",
+    "commentFillMode": "append",
+    "autoResetOnStudentChange": true,
+    "autoDetectMaxScore": true,
+    "quickScores": [10, 8, 5, 0],
+    "lastSelectedSubjectId": "subj-python-basics",
+    "lastSelectedAssignmentId": "assign-python-midterm",
+    "aiPanelExpanded": false,
+    "fillCommentEnabled": false
+  }
+}

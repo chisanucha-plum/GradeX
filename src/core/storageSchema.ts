@@ -24,6 +24,22 @@ const COMMENT_FILL_MODES = new Set<CommentFillMode>(['append', 'replace']);
 
 const SEED_SUBJECT_ID = 'subj-python-basics';
 const SEED_ASSIGNMENT_ID = 'assign-python-string-loop';
+const SEED_MIDTERM_ASSIGNMENT_ID = 'assign-python-midterm';
+const MIDTERM_RUBRIC_CONTEXT = [
+  'สอบปฏิบัติกลางภาค (Python)',
+  'กติกาการส่งงาน:',
+  '- ข้อ 2: ต้องส่งทั้งภาพโค้ดโปรแกรมทั้งหมด และภาพผลลัพธ์ของโปรแกรม',
+  '- ข้อ 4: ข้อมูลที่เหมือนกันทุกประการจะได้คะแนนเพียงครึ่งเดียว แม้ว่าจะถูกทั้งหมด',
+  '- แสดงผลครบตามรูปแบบ: ชื่อพนักงาน, นามสกุล, ปีเกิด (พ.ศ./ค.ศ.), อายุ, ตำแหน่ง, ที่อยู่/ซอย/แขวง-ตำบล/เขต-อำเภอ/จังหวัด, เงินเดือน 3 เดือน, เงินเดือนรวม, โบนัส %, โอที, เงินเดือนที่ได้รับสุทธิ',
+  'รายการคำนวณ:',
+  '1.1 คำนวณเพื่อเปลี่ยนปีเกิดจาก ปี พ.ศ. เป็น ค.ศ. (พ.ศ. - 543)',
+  '1.2 คำนวณอายุ',
+  '1.3 คำนวณหาเงินเดือนรวม (เดือนที่ 1 + 2 + 3)',
+  '1.4 นักเรียนกำหนดตัวเลขสำหรับโบนัส (%) เอง',
+  '1.5 คำนวณเงินโบนัสตามเงื่อนไข if: ถ้าเงินเดือนรวมตั้งแต่เกณฑ์ที่นักเรียนกำหนดขึ้นไป คิดโบนัสตาม % จากเงินเดือนรวม (ข้อ 1.3)',
+  '1.6 เงื่อนไขคำนวณโอที: ถ้าโอทีตั้งแต่ชั่วโมงที่นักเรียนกำหนดขึ้นไป คิดตามอัตราบาทต่อชั่วโมงที่กำหนด',
+  '1.7 คำนวณเงินเดือนที่ได้รับสุทธิทั้งหมด (เงินเดือนรวม + โบนัส + โอที)',
+].join('\n');
 const MAX_CONTEXT_MAPPINGS = 100;
 const FORBIDDEN_MAPPING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -149,6 +165,9 @@ function clonePreferences(
     ...(lastSelectedSubjectId !== undefined ? { lastSelectedSubjectId } : {}),
     ...(lastSelectedAssignmentId !== undefined ? { lastSelectedAssignmentId } : {}),
     ...(prefs.aiPanelExpanded !== undefined ? { aiPanelExpanded: prefs.aiPanelExpanded } : {}),
+    ...(prefs.fillCommentEnabled !== undefined
+      ? { fillCommentEnabled: prefs.fillCommentEnabled }
+      : {}),
     ...(prefs.autoPostComment !== undefined ? { autoPostComment: prefs.autoPostComment } : {}),
     ...(prefs.autoNextStudent !== undefined ? { autoNextStudent: prefs.autoNextStudent } : {}),
     ...(prefs.autoLatePenaltyEnabled !== undefined
@@ -194,6 +213,15 @@ export function createSeedGradingBank(): GradingBankData {
         subjectId: SEED_SUBJECT_ID,
         name: 'Lab ตัวอย่าง - String & Loop',
         order: 0,
+      },
+      {
+        id: SEED_MIDTERM_ASSIGNMENT_ID,
+        subjectId: SEED_SUBJECT_ID,
+        name: 'สอบกลางภาค',
+        maxScore: 10,
+        scoringBase: 'max',
+        rubricContext: MIDTERM_RUBRIC_CONTEXT,
+        order: 1,
       },
     ],
     comments: [
@@ -253,6 +281,28 @@ export function createSeedGradingBank(): GradingBankData {
         scoreValue: 0,
         order: 2,
       },
+      ...[
+        ['cmt-midterm-no-code-img', 'ไม่ส่งภาพโค้ดโปรแกรมทั้งหมด'],
+        ['cmt-midterm-no-output-img', 'ไม่ส่งภาพผลลัพธ์ของโปรแกรม'],
+        ['cmt-midterm-duplicate-half', 'ข้อมูลเหมือนกันทุกประการ (ได้ครึ่งคะแนน)'],
+        ['cmt-midterm-format-incomplete', 'รูปแบบผลลัพธ์ไม่ครบตามโจทย์'],
+        ['cmt-midterm-1-1-year', '1.1 คำนวณปีเกิด ค.ศ. ผิด'],
+        ['cmt-midterm-1-2-age', '1.2 คำนวณอายุผิด'],
+        ['cmt-midterm-1-3-total-salary', '1.3 คำนวณเงินเดือนรวมผิด'],
+        ['cmt-midterm-1-5-bonus', '1.4-1.5 เงื่อนไข/คำนวณโบนัสผิด'],
+        ['cmt-midterm-1-6-ot', '1.6 เงื่อนไข/คำนวณโอทีผิด'],
+        ['cmt-midterm-1-7-net', '1.7 คำนวณเงินเดือนสุทธิผิด'],
+        ['cmt-midterm-explain-f', 'อธิบาย f'],
+      ].map(([id, text], order) => ({
+        id,
+        text,
+        scope: 'assignment' as const,
+        subjectId: SEED_SUBJECT_ID,
+        assignmentId: SEED_MIDTERM_ASSIGNMENT_ID,
+        scoreMode: 'none' as const,
+        scoreValue: 0,
+        order,
+      })),
     ],
     preferences: {
       separator: 'bullet',
@@ -470,6 +520,9 @@ function validatePreferences(
   if (raw.aiPanelExpanded !== undefined && typeof raw.aiPanelExpanded !== 'boolean') {
     return { ok: false, error: 'aiPanelExpanded ต้องเป็น boolean' };
   }
+  if (raw.fillCommentEnabled !== undefined && typeof raw.fillCommentEnabled !== 'boolean') {
+    return { ok: false, error: 'fillCommentEnabled ต้องเป็น boolean' };
+  }
   if (raw.autoPostComment !== undefined && typeof raw.autoPostComment !== 'boolean') {
     return { ok: false, error: 'autoPostComment ต้องเป็น boolean' };
   }
@@ -518,6 +571,9 @@ function validatePreferences(
       ? { lastSelectedAssignmentId: raw.lastSelectedAssignmentId }
       : {}),
     ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
+    ...(raw.fillCommentEnabled !== undefined
+      ? { fillCommentEnabled: raw.fillCommentEnabled }
+      : {}),
     ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
     ...(raw.autoNextStudent !== undefined ? { autoNextStudent: raw.autoNextStudent } : {}),
     ...(raw.autoLatePenaltyEnabled !== undefined
