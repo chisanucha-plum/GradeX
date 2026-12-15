@@ -9,6 +9,7 @@ import type {
 } from '../core/types';
 import { evaluateWithGemini, testGeminiConnection } from './geminiProvider';
 import { evaluateWithLocalAi, testLocalAiConnection } from './localProvider';
+import { evaluateWithMcpBridge, testMcpBridgeConnection } from './mcpProvider';
 
 export function evaluateSubmission(args: {
   config: AiConfig;
@@ -16,7 +17,11 @@ export function evaluateSubmission(args: {
   assignment?: Assignment;
   activeComments: CommentItem[];
   attachments: EvaluationAttachment[];
+  signal?: AbortSignal;
 }): Promise<AiEvaluationResult> {
+  if (args.config.provider === 'mcp') {
+    return evaluateWithMcpBridge(args);
+  }
   if (args.config.provider === 'local') {
     return evaluateWithLocalAi(args);
   }
@@ -24,6 +29,9 @@ export function evaluateSubmission(args: {
 }
 
 export function testAiConnection(config: AiConfig): Promise<AiConnectionTestResult> {
+  if (config.provider === 'mcp') {
+    return testMcpBridgeConnection(config);
+  }
   if (config.provider === 'local') {
     return testLocalAiConnection(config);
   }

@@ -1,6 +1,7 @@
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
+  DEFAULT_MCP_BRIDGE_URL,
   SCHEMA_VERSION,
   type AiConfig,
   type AppPreferences,
@@ -325,6 +326,7 @@ export function createDefaultAiConfig(): AiConfig {
     localBaseUrl: DEFAULT_LOCAL_BASE_URL,
     localApiFormat: 'openai',
     localModel: '',
+    mcpBridgeUrl: DEFAULT_MCP_BRIDGE_URL,
   };
 }
 

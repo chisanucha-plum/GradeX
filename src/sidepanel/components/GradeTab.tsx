@@ -58,6 +58,7 @@ export interface GradeTabProps {
     assignment?: Assignment;
     activeComments: CommentItem[];
     attachments: EvaluationAttachment[];
+    signal?: AbortSignal;
   }) => Promise<AiEvaluationResult>;
   onOpenAiSettings: () => void;
 }
@@ -321,12 +322,23 @@ export function GradeTab({
   const [latePenaltyOverride, setLatePenaltyOverride] = useState<boolean | null>(null);
 
   const requestEpochRef = useRef(0);
+  const evalAbortRef = useRef<AbortController | null>(null);
   const prevResetSignalRef = useRef(resetSignal);
   const contextKey = `${activeSubject?.id ?? ''}::${activeAssignment?.id ?? ''}`;
   const prevContextKeyRef = useRef(contextKey);
 
+  useEffect(
+    () => () => {
+      evalAbortRef.current?.abort();
+      evalAbortRef.current = null;
+    },
+    [],
+  );
+
   const advanceEpochAndResetTransientState = () => {
     requestEpochRef.current += 1;
+    evalAbortRef.current?.abort();
+    evalAbortRef.current = null;
     setIsCapturing(false);
     setIsEvaluating(false);
     setIsApplying(false);
@@ -681,6 +693,9 @@ export function GradeTab({
     }
 
     const epoch = requestEpochRef.current;
+    evalAbortRef.current?.abort();
+    const controller = new AbortController();
+    evalAbortRef.current = controller;
     setIsEvaluating(true);
     setAiError(null);
 
@@ -690,6 +705,7 @@ export function GradeTab({
         assignment: activeAssignment,
         activeComments,
         attachments,
+        signal: controller.signal,
       });
 
       if (epoch !== requestEpochRef.current) {
@@ -720,6 +736,10 @@ export function GradeTab({
       }
       setAiError(err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้');
       setIsEvaluating(false);
+    } finally {
+      if (evalAbortRef.current === controller) {
+        evalAbortRef.current = null;
+      }
     }
   };
 

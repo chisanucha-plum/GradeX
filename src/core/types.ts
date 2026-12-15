@@ -5,6 +5,7 @@
 export const SCHEMA_VERSION = 1 as const;
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const DEFAULT_LOCAL_BASE_URL = 'http://localhost:11434';
+export const DEFAULT_MCP_BRIDGE_URL = 'http://127.0.0.1:18765';
 
 export type ScoreMode = 'deduct' | 'add' | 'set' | 'none';
 export type ScoringBase = 'max' | 'zero';
@@ -76,7 +77,7 @@ export interface GradingBankData {
   preferences: AppPreferences;
 }
 
-export type AiProviderType = 'gemini' | 'local';
+export type AiProviderType = 'gemini' | 'local' | 'mcp';
 export type LocalApiFormat = 'openai' | 'ollama';
 
 export interface AiConfig {
@@ -86,6 +87,7 @@ export interface AiConfig {
   localBaseUrl: string;
   localApiFormat: LocalApiFormat;
   localModel: string;
+  mcpBridgeUrl?: string;
 }
 
 export interface EvaluationAttachment {

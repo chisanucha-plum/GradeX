@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
+  DEFAULT_MCP_BRIDGE_URL,
   type AiConfig,
   type AiConnectionTestResult,
   type AiProviderType,
@@ -154,7 +155,8 @@ function areAiConfigsEqual(a: AiConfig, b: AiConfig): boolean {
     a.geminiModel === b.geminiModel &&
     a.localBaseUrl === b.localBaseUrl &&
     a.localApiFormat === b.localApiFormat &&
-    a.localModel === b.localModel
+    a.localModel === b.localModel &&
+    (a.mcpBridgeUrl ?? '') === (b.mcpBridgeUrl ?? '')
   );
 }
 
@@ -1651,6 +1653,14 @@ function AiSettingsSection({
           >
             Local AI (Ollama / LM Studio)
           </button>
+          <button
+            type="button"
+            className={`segmented-btn${draft.provider === 'mcp' ? ' segmented-btn--active' : ''}`}
+            aria-pressed={draft.provider === 'mcp'}
+            onClick={() => handleProviderChange('mcp')}
+          >
+            Antigravity MCP
+          </button>
         </div>
       </div>
 
@@ -1704,6 +1714,27 @@ function AiSettingsSection({
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      ) : draft.provider === 'mcp' ? (
+        <div className="stack-sm">
+          <div>
+            <label htmlFor="ai-mcp-url" className="field-label">
+              MCP Bridge URL
+            </label>
+            <input
+              id="ai-mcp-url"
+              type="url"
+              className="input"
+              placeholder={DEFAULT_MCP_BRIDGE_URL}
+              value={draft.mcpBridgeUrl ?? DEFAULT_MCP_BRIDGE_URL}
+              onChange={(e) => updateField('mcpBridgeUrl', e.target.value)}
+            />
+          </div>
+
+          <div className="tip-box">
+            ไม่ต้องใช้ API Key — แคปภาพหรือแนบไฟล์แล้วกดส่ง จากนั้นพิมพ์{' '}
+            <code className="tip-code">ตรวจ</code> ในแชต Antigravity เพื่อให้ตรวจภาพ/โค้ดและติ๊กคอมเมนต์ให้โดยอัตโนมัติ
           </div>
         </div>
       ) : (

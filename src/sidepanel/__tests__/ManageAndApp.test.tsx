@@ -1366,4 +1366,56 @@ describe('ManageTab & App integration', () => {
       expect(saved.preferences.fillCommentEnabled).toBe(false);
     });
   });
+
+  it('lets teacher select Antigravity MCP in ManageTab AI settings, edit MCP Bridge URL, and test connection', async () => {
+    const user = userEvent.setup();
+    const harness = makeTestHarness({
+      testConnection: vi.fn().mockResolvedValue({
+        ok: true,
+        latencyMs: 7,
+        message: 'เชื่อมต่อ Antigravity MCP Bridge สำเร็จ',
+      }),
+    });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByLabelText('รายวิชา');
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: 'ตั้งค่า AI' }));
+
+    const mcpBtn = screen.getByRole('button', { name: 'Antigravity MCP' });
+    await user.click(mcpBtn);
+    expect(mcpBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const urlInput = screen.getByLabelText('MCP Bridge URL') as HTMLInputElement;
+    expect(urlInput.value).toBe('http://127.0.0.1:18765');
+
+    await user.clear(urlInput);
+    await user.type(urlInput, 'http://127.0.0.1:19876');
+
+    await waitFor(() => {
+      const savedAi = harness.store.aiConfig as AiConfig;
+      expect(savedAi.provider).toBe('mcp');
+      expect(savedAi.mcpBridgeUrl).toBe('http://127.0.0.1:19876');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'ทดสอบการเชื่อมต่อ' }));
+    expect(await screen.findByTestId('ai-test-result')).toHaveTextContent(
+      /เชื่อมต่อ Antigravity MCP Bridge สำเร็จ/,
+    );
+    expect(harness.testConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'mcp',
+        mcpBridgeUrl: 'http://127.0.0.1:19876',
+      }),
+    );
+  });
 });

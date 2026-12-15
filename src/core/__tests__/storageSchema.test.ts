@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
+  DEFAULT_MCP_BRIDGE_URL,
   SCHEMA_VERSION,
   type AiConfig,
   type GradingBankData,
@@ -176,6 +177,7 @@ describe('createSeedGradingBank & createDefaultAiConfig', () => {
       localBaseUrl: DEFAULT_LOCAL_BASE_URL,
       localApiFormat: 'openai',
       localModel: '',
+      mcpBridgeUrl: DEFAULT_MCP_BRIDGE_URL,
     });
   });
 });
@@ -970,6 +972,7 @@ describe('createStorageClient', () => {
       localBaseUrl: 'http://localhost:11434',
       localApiFormat: 'ollama',
       localModel: 'qwen2.5vl',
+      mcpBridgeUrl: DEFAULT_MCP_BRIDGE_URL,
     };
     await client.saveAiConfig(customAi);
 
@@ -998,5 +1001,25 @@ describe('createStorageClient', () => {
     await expect(
       client.saveGradingBank({ schemaVersion: 2 } as unknown as GradingBankData),
     ).rejects.toThrow();
+  });
+
+  it('persists mcp provider and mcpBridgeUrl in aiConfig without leaking into gradingBank export', async () => {
+    const area = createMemoryArea();
+    const client = createStorageClient(area);
+    const mcpConfig: AiConfig = {
+      ...createDefaultAiConfig(),
+      provider: 'mcp',
+      mcpBridgeUrl: 'http://127.0.0.1:19999',
+    };
+    await client.saveAiConfig(mcpConfig);
+    expect(await client.loadAiConfig()).toEqual(mcpConfig);
+
+    await client.saveAiConfig({ ...mcpConfig, mcpBridgeUrl: '   ' });
+    expect((await client.loadAiConfig()).mcpBridgeUrl).toBe(DEFAULT_MCP_BRIDGE_URL);
+
+    const bank = await client.loadGradingBank();
+    const exported = serializeGradingBankExport(bank);
+    expect(exported).not.toContain('mcpBridgeUrl');
+    expect(exported).not.toContain('19999');
   });
 });

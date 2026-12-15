@@ -1,6 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { ATTACHMENT_LIMITS } from '../../ai/fileReader';
-import type { AiConfig, AiEvaluationResult, EvaluationAttachment } from '../../core/types';
+import {
+  DEFAULT_MCP_BRIDGE_URL,
+  type AiConfig,
+  type AiEvaluationResult,
+  type EvaluationAttachment,
+} from '../../core/types';
 import { ChevronIcon, CloseIcon } from './uiHelpers';
 
 interface AiAssistBarProps {
@@ -26,6 +31,9 @@ const ACCEPTED_FILE_EXTENSIONS =
   '.png,.jpg,.jpeg,.webp,.pdf,.py,.c,.cpp,.h,.hpp,.java,.js,.jsx,.ts,.tsx,.html,.css,.sql,.json,.md,.txt,.csv,.xml,.yaml,.yml';
 
 export function isAiConfigured(config: AiConfig): boolean {
+  if (config.provider === 'mcp') {
+    return (config.mcpBridgeUrl ?? DEFAULT_MCP_BRIDGE_URL).trim().length > 0;
+  }
   if (config.provider === 'gemini') {
     return config.geminiApiKey.trim().length > 0;
   }
@@ -255,7 +263,9 @@ export function AiAssistBar({
               <span>
                 {aiConfig.provider === 'gemini'
                   ? 'ยังไม่ได้ระบุ Gemini API Key'
-                  : 'ยังไม่ได้ตั้งค่า URL หรือชื่อโมเดล Local AI'}
+                  : aiConfig.provider === 'mcp'
+                    ? 'ยังไม่ได้ระบุ MCP Bridge URL'
+                    : 'ยังไม่ได้ตั้งค่า URL หรือชื่อโมเดล Local AI'}
               </span>
               <button type="button" className="btn-link" onClick={onOpenAiSettings}>
                 ไปตั้งค่า AI
@@ -269,7 +279,13 @@ export function AiAssistBar({
             disabled={!configured || attachments.length === 0 || isEvaluating}
             onClick={() => void onEvaluate()}
           >
-            {isEvaluating ? 'กำลังให้ AI ประเมิน...' : 'ให้ AI ประเมิน'}
+            {aiConfig.provider === 'mcp'
+              ? isEvaluating
+                ? 'รอผลจาก Antigravity (พิมพ์ "ตรวจ")...'
+                : 'ส่งให้ Antigravity ประเมิน'
+              : isEvaluating
+                ? 'กำลังให้ AI ประเมิน...'
+                : 'ให้ AI ประเมิน'}
           </button>
 
           {aiError ? (

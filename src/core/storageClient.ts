@@ -16,7 +16,7 @@ export interface KeyValueArea {
   set(items: Record<string, unknown>): Promise<void>;
 }
 
-const AI_PROVIDERS = new Set<AiProviderType>(['gemini', 'local']);
+const AI_PROVIDERS = new Set<AiProviderType>(['gemini', 'local', 'mcp']);
 const LOCAL_API_FORMATS = new Set<LocalApiFormat>(['openai', 'ollama']);
 
 function getDefaultChromeStorageArea(): KeyValueArea {
@@ -76,6 +76,10 @@ function sanitizeAiConfig(raw: unknown): AiConfig {
       ? (obj.localApiFormat as LocalApiFormat)
       : defaults.localApiFormat,
     localModel: typeof obj.localModel === 'string' ? obj.localModel.trim() : defaults.localModel,
+    mcpBridgeUrl:
+      typeof obj.mcpBridgeUrl === 'string' && obj.mcpBridgeUrl.trim().length > 0
+        ? obj.mcpBridgeUrl.trim()
+        : defaults.mcpBridgeUrl,
   };
 }
 

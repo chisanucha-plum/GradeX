@@ -1046,4 +1046,59 @@ describe('GradeTab', () => {
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8');
     expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
   });
+
+  it('supports mcp provider without API key, passes AbortSignal, and aborts in-flight evaluation on ล้างค่า', async () => {
+    const user = userEvent.setup();
+    let capturedSignal: AbortSignal | undefined;
+    let resolveEval!: (value: AiEvaluationResult) => void;
+    const onEvaluateAi = vi.fn(
+      (args: { signal?: AbortSignal }) =>
+        new Promise<AiEvaluationResult>((resolve) => {
+          capturedSignal = args.signal;
+          resolveEval = resolve;
+        }),
+    );
+
+    const mcpConfig: AiConfig = {
+      ...createDefaultAiConfig(),
+      provider: 'mcp',
+      geminiApiKey: '',
+      localModel: '',
+    };
+
+    render(
+      <GradeTab
+        {...makeProps({
+          aiConfig: mcpConfig,
+          onEvaluateAi,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    expect(screen.queryByRole('button', { name: 'ไปตั้งค่า AI' })).not.toBeInTheDocument();
+
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    await user.upload(fileInput, new File(['print(1)'], 'midterm.py', { type: 'text/x-python' }));
+    await screen.findByText('midterm.py');
+
+    const sendBtn = screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' });
+    expect(sendBtn).toBeEnabled();
+    await user.click(sendBtn);
+
+    expect(onEvaluateAi).toHaveBeenCalledTimes(1);
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(screen.getByRole('button', { name: /รอผลจาก Antigravity/ })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Late resolution from aborted job must be ignored
+    await act(async () => {
+      resolveEval({ selectedCommentIds: ['cmt-assign-no-for'], summary: 'stale' });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).not.toBeChecked();
+  });
 });
