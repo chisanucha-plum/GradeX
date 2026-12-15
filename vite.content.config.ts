@@ -12,11 +12,5 @@ export default defineConfig({
       formats: ['iife'],
       fileName: () => 'content.js',
     },
-    rollupOptions: {
-      output: {
-        entryFileNames: 'content.js',
-        inlineDynamicImports: true,
-      },
-    },
   },
 });

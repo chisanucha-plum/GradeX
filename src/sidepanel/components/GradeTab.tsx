@@ -21,6 +21,7 @@ import type {
 } from '../../core/types';
 import type { ApplyOutcome } from '../chromeBridge';
 import { AiAssistBar, isAiConfigured } from './AiAssistBar';
+import { ChevronIcon, formatScorePill } from './uiHelpers';
 
 /** Input passed to `onQuickAddComment` when creating a comment inline from GradeTab. */
 export interface QuickAddCommentInput {
@@ -78,35 +79,6 @@ function getStatusPillInfo(status: ClassroomStatus): { label: string; tone: 'rea
   return { label: 'ไม่ได้อยู่หน้า Classroom (ใช้โหมด Copy)', tone: 'fallback' };
 }
 
-function formatScorePill(comment: CommentItem): { label: string; className: string; title: string } {
-  switch (comment.scoreMode) {
-    case 'deduct':
-      return {
-        label: `-${comment.scoreValue}`,
-        className: 'score-pill score-pill--deduct',
-        title: `หัก ${comment.scoreValue} คะแนน`,
-      };
-    case 'add':
-      return {
-        label: `+${comment.scoreValue}`,
-        className: 'score-pill score-pill--add',
-        title: `เพิ่ม ${comment.scoreValue} คะแนน`,
-      };
-    case 'set':
-      return {
-        label: `=${comment.scoreValue}`,
-        className: 'score-pill score-pill--set',
-        title: `กำหนดคะแนนเป็น ${comment.scoreValue}`,
-      };
-    case 'none':
-      return {
-        label: '•',
-        className: 'score-pill score-pill--none',
-        title: 'ไม่มีผลต่อคะแนน',
-      };
-  }
-}
-
 interface CommentGroupSectionProps {
   testId: string;
   title: string;
@@ -139,8 +111,9 @@ function CommentGroupSection({
         onClick={onToggleExpand}
       >
         <span>{title}</span>
-        <span>
-          {comments.length} {expanded ? '▲' : '▼'}
+        <span className="disclosure-label">
+          <span className="tabular-num">{comments.length}</span>
+          <ChevronIcon direction={expanded ? 'up' : 'down'} />
         </span>
       </button>
 

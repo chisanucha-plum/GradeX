@@ -224,6 +224,17 @@ export async function captureActiveTabScreenshot(
   }
 }
 
+function buildRuntimeErrorResult(payload: FillClassroomPayload): FillResult {
+  return {
+    gradeFilled: false,
+    commentFilled: false,
+    gradeSkipped: payload.score === null,
+    commentSkipped: !payload.commentText.trim(),
+    detectedMaxScore: null,
+    reason: 'runtime_error',
+  };
+}
+
 /**
  * Sends grade & comment values to Classroom and copies the comment to clipboard if filling fails.
  */
@@ -235,27 +246,12 @@ export async function applyToClassroomWithFallback(
   let result: FillResult;
   try {
     const response = await runtimeSender({ type: 'FILL_CLASSROOM', payload });
-    if (response && typeof response === 'object') {
-      result = response as FillResult;
-    } else {
-      result = {
-        gradeFilled: false,
-        commentFilled: false,
-        gradeSkipped: payload.score === null,
-        commentSkipped: !payload.commentText.trim(),
-        detectedMaxScore: null,
-        reason: 'runtime_error',
-      };
-    }
+    result =
+      response && typeof response === 'object'
+        ? (response as FillResult)
+        : buildRuntimeErrorResult(payload);
   } catch {
-    result = {
-      gradeFilled: false,
-      commentFilled: false,
-      gradeSkipped: payload.score === null,
-      commentSkipped: !payload.commentText.trim(),
-      detectedMaxScore: null,
-      reason: 'runtime_error',
-    };
+    result = buildRuntimeErrorResult(payload);
   }
 
   let copiedToClipboard = false;

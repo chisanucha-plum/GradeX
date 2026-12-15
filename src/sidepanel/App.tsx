@@ -54,8 +54,12 @@ const defaultBridge: AppBridge = {
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
   copyText: async (text: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
     }
     return false;
   },

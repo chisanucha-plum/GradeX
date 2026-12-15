@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ATTACHMENT_LIMITS } from '../../ai/fileReader';
 import type { AiConfig, AiEvaluationResult, EvaluationAttachment } from '../../core/types';
+import { ChevronIcon, CloseIcon } from './uiHelpers';
 
 export interface AiAssistBarProps {
   aiConfig: AiConfig;
@@ -163,7 +164,10 @@ export function AiAssistBar({
         </span>
         <span className="ai-assist-meta">
           {attachments.length > 0 ? <span>{attachments.length} ไฟล์</span> : null}
-          <span>{isExpanded ? 'ซ่อน ▲' : 'เปิด ▼'}</span>
+          <span className="disclosure-label">
+            <span>{isExpanded ? 'ซ่อน' : 'เปิด'}</span>
+            <ChevronIcon direction={isExpanded ? 'up' : 'down'} />
+          </span>
         </span>
       </button>
 
@@ -243,7 +247,7 @@ export function AiAssistBar({
                     aria-label={`ลบไฟล์ ${att.name}`}
                     onClick={() => onRemoveAttachment(att.id)}
                   >
-                    ×
+                    <CloseIcon />
                   </button>
                 </div>
               ))}

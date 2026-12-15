@@ -24,6 +24,7 @@ import {
   type ScoringBase,
   type Subject,
 } from '../../core/types';
+import { ChevronIcon, formatScorePill } from './uiHelpers';
 
 export type ManageSubView = 'bank' | 'ai' | 'general';
 export type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
@@ -115,19 +116,6 @@ function nextOrderInList(items: Array<{ order: number }>): number {
   return Math.max(...items.map((item) => item.order)) + 1;
 }
 
-function formatScorePill(comment: CommentItem): { label: string; className: string } {
-  switch (comment.scoreMode) {
-    case 'deduct':
-      return { label: `-${comment.scoreValue}`, className: 'score-pill score-pill--deduct' };
-    case 'add':
-      return { label: `+${comment.scoreValue}`, className: 'score-pill score-pill--add' };
-    case 'set':
-      return { label: `=${comment.scoreValue}`, className: 'score-pill score-pill--set' };
-    case 'none':
-      return { label: '•', className: 'score-pill score-pill--none' };
-  }
-}
-
 async function readFileAsText(file: File): Promise<string> {
   if (typeof file.text === 'function') {
     return file.text();
@@ -156,7 +144,7 @@ function triggerBrowserJsonDownload(filename: string, content: string): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function areAiConfigsEqual(a: AiConfig, b: AiConfig): boolean {
@@ -828,7 +816,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▲
+                        <ChevronIcon direction="up" />
                       </button>
                       <button
                         type="button"
@@ -847,7 +835,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▼
+                        <ChevronIcon direction="down" />
                       </button>
                       <button
                         type="button"
@@ -1115,7 +1103,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▲
+                        <ChevronIcon direction="up" />
                       </button>
                       <button
                         type="button"
@@ -1134,7 +1122,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▼
+                        <ChevronIcon direction="down" />
                       </button>
                       <button
                         type="button"
@@ -1408,7 +1396,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▲
+                        <ChevronIcon direction="up" />
                       </button>
                       <button
                         type="button"
@@ -1427,7 +1415,7 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                           }))
                         }
                       >
-                        ▼
+                        <ChevronIcon direction="down" />
                       </button>
                       <button
                         type="button"

@@ -169,7 +169,11 @@ async function postLocalChat(
     throw new Error(formatHttpError(response.status, model));
   }
 
-  return response.json();
+  try {
+    return await response.json();
+  } catch {
+    throw new Error('Local AI ตอบกลับไม่ใช่รูปแบบ JSON ที่ถูกต้อง กรุณาตรวจสอบ Base URL และพอร์ต');
+  }
 }
 
 /**

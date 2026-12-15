@@ -1,5 +1,25 @@
+# Dependencies & build output
 node_modules/
 dist/
 .vite/
+coverage/
+*.tsbuildinfo
+
+# Local secrets & environment
+.env
+.env.*
 *.local
+
+# Extension signing keys & packages
+*.crx
+*.pem
+
+# Local agent / worktree scratch
+.superpowers/
+.worktrees/
+
+# OS & editor files
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/

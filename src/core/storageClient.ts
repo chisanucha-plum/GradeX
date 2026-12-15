@@ -43,16 +43,16 @@ function sanitizeAiConfig(raw: unknown): AiConfig {
     geminiApiKey: typeof obj.geminiApiKey === 'string' ? obj.geminiApiKey : defaults.geminiApiKey,
     geminiModel:
       typeof obj.geminiModel === 'string' && obj.geminiModel.trim().length > 0
-        ? obj.geminiModel
+        ? obj.geminiModel.trim()
         : defaults.geminiModel,
     localBaseUrl:
       typeof obj.localBaseUrl === 'string' && obj.localBaseUrl.trim().length > 0
-        ? obj.localBaseUrl
+        ? obj.localBaseUrl.trim()
         : defaults.localBaseUrl,
     localApiFormat: LOCAL_API_FORMATS.has(obj.localApiFormat as LocalApiFormat)
       ? (obj.localApiFormat as LocalApiFormat)
       : defaults.localApiFormat,
-    localModel: typeof obj.localModel === 'string' ? obj.localModel : defaults.localModel,
+    localModel: typeof obj.localModel === 'string' ? obj.localModel.trim() : defaults.localModel,
   };
 }
 
