@@ -652,6 +652,123 @@ export function detectLateSubmission(
   return false;
 }
 
+function extractUrlIds(url: URL): { courseId: string | null; assignmentId: string | null } {
+  const path = url.pathname;
+  const standardMatch = path.match(/\/c\/([^/]+)(?:\/a\/([^/]+))?/);
+  if (standardMatch) {
+    return {
+      courseId: standardMatch[1] ?? null,
+      assignmentId: standardMatch[2] ?? null,
+    };
+  }
+  const graderMatch = path.match(/\/g\/tg\/([^/]+)\/([^/]+)/);
+  if (graderMatch) {
+    return {
+      courseId: graderMatch[1] ?? null,
+      assignmentId: graderMatch[2] ?? null,
+    };
+  }
+  return { courseId: null, assignmentId: null };
+}
+
+function extractPrimaryLinkText(el: Element): string {
+  const childElements = Array.from(el.children).filter((child) => isElementDisplayed(child));
+  if (childElements.length >= 2) {
+    for (const child of childElements) {
+      const text = (child.textContent ?? '').trim().replace(/\s+/g, ' ');
+      if (text) return text;
+    }
+  }
+  return (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+}
+
+function cleanDocumentTitle(rawTitle: string): string {
+  return rawTitle
+    .replace(/\s*[-–|]\s*google classroom\s*$/i, '')
+    .replace(/\s*[-–|]\s*classroom\s*$/i, '')
+    .trim();
+}
+
+/**
+ * Extracts active course and assignment titles from Google Classroom header breadcrumbs
+ * and document.title, ignoring left-sidebar class lists.
+ */
+export function detectClassroomContext(
+  doc: Document,
+  href: string,
+): { courseTitle: string | null; assignmentTitle: string | null } {
+  const url = isClassroomUrl(href);
+  if (!url) {
+    return { courseTitle: null, assignmentTitle: null };
+  }
+
+  const { courseId, assignmentId } = extractUrlIds(url);
+  const root = doc.body ?? doc.documentElement;
+  let courseTitle: string | null = null;
+  let assignmentTitle: string | null = null;
+
+  if (root) {
+    const headerScope = root.querySelector('header, [role="banner"]') ?? root;
+    const links = Array.from(headerScope.querySelectorAll('a[href]')).filter(
+      (a) => isElementDisplayed(a) && a.closest('nav, [role="navigation"]') === null,
+    );
+
+    const courseLinks = links.filter((a) => {
+      const linkHref = a.getAttribute('href') ?? '';
+      return /\/c\/[^/]+\/?$/.test(linkHref) && !/\/a\//.test(linkHref);
+    });
+
+    const matchedCourseLink =
+      (courseId
+        ? courseLinks.find((a) => (a.getAttribute('href') ?? '').includes(`/c/${courseId}`))
+        : undefined) ?? courseLinks[0];
+
+    if (matchedCourseLink) {
+      const text = extractPrimaryLinkText(matchedCourseLink);
+      if (text && !/^(google\s+)?classroom$/i.test(text)) {
+        courseTitle = text;
+      }
+    }
+
+    const assignmentLinks = links.filter((a) => /\/a\/[^/]+/.test(a.getAttribute('href') ?? ''));
+    const matchedAssignmentLink =
+      (assignmentId
+        ? assignmentLinks.find((a) => (a.getAttribute('href') ?? '').includes(`/a/${assignmentId}`))
+        : undefined) ?? assignmentLinks[0];
+
+    if (matchedAssignmentLink) {
+      const text = extractPrimaryLinkText(matchedAssignmentLink);
+      if (text) {
+        assignmentTitle = text;
+      }
+    }
+  }
+
+  const cleanedTitle = cleanDocumentTitle(doc.title ?? '');
+  if (cleanedTitle && !/^(google\s+)?classroom$/i.test(cleanedTitle)) {
+    if (courseTitle) {
+      const lowerTitle = cleanedTitle.toLowerCase();
+      const lowerCourse = courseTitle.toLowerCase();
+      const idx = lowerTitle.lastIndexOf(lowerCourse);
+      if (idx > 0) {
+        const prefix = cleanedTitle
+          .slice(0, idx)
+          .replace(/[\s\-–:|]+$/g, '')
+          .trim();
+        if (prefix && !assignmentTitle) {
+          assignmentTitle = prefix;
+        }
+      } else if (lowerTitle !== lowerCourse && !assignmentTitle) {
+        assignmentTitle = cleanedTitle;
+      }
+    } else if (!assignmentTitle) {
+      assignmentTitle = cleanedTitle;
+    }
+  }
+
+  return { courseTitle, assignmentTitle };
+}
+
 /**
  * Inspects the active document + URL to report Classroom grading readiness.
  */
@@ -663,12 +780,15 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
       canFillComment: false,
       detectedMaxScore: null,
       studentKey: null,
+      courseTitle: null,
+      assignmentTitle: null,
       isLateSubmission: false,
     };
   }
 
   const gradeInput = findGradeInput(doc);
   const commentInput = findPrivateCommentInput(doc);
+  const { courseTitle, assignmentTitle } = detectClassroomContext(doc, href);
 
   return {
     onClassroom: true,
@@ -676,6 +796,8 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
     canFillComment: commentInput !== null,
     detectedMaxScore: detectMaxScore(doc, gradeInput),
     studentKey: detectStudentKey(doc, href),
+    courseTitle,
+    assignmentTitle,
     isLateSubmission: detectLateSubmission(doc, gradeInput, commentInput),
   };
 }

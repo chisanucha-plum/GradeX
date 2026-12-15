@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  detectClassroomContext,
   detectLateSubmission,
   detectMaxScore,
   detectStudentKey,
@@ -850,5 +851,60 @@ describe('Late submission detection (Done late / ส่งช้า)', () => {
 
     expect(detectLateSubmission(doc)).toBe(false);
     expect(inspectClassroomPage(doc, url).isLateSubmission).toBe(false);
+  });
+});
+
+describe('Classroom course & assignment context detection', () => {
+  it('extracts active courseTitle from breadcrumb matching URL courseId (ignoring left sidebar nav) and assignmentTitle from document.title', () => {
+    const doc = createDoc(`
+      <nav aria-label="Classes">
+        <a href="/c/OTHER1">ม.4/1 คอมพิวเตอร์ประยุกต์ 2 - 2/2569</a>
+        <a href="/c/OTHER2">ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569</a>
+      </nav>
+      <header role="banner">
+        <a href="/h">Classroom</a>
+        <a href="/c/MTIz"><span>ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569</span><span>ม.4/5</span></a>
+      </header>
+      <aside>
+        <input aria-label="Enter grade" /><span>/5</span>
+      </aside>
+    `);
+    doc.title = 'งานในคาบเรียน คำสั่ง if - ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569 - Google Classroom';
+
+    const href = 'https://classroom.google.com/c/MTIz/a/NDU2/submissions/by-status/all/student/s1';
+    const ctx = detectClassroomContext(doc, href);
+    expect(ctx).toEqual({
+      courseTitle: 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+      assignmentTitle: 'งานในคาบเรียน คำสั่ง if',
+    });
+
+    const status = inspectClassroomPage(doc, href);
+    expect(status.courseTitle).toBe('ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569');
+    expect(status.assignmentTitle).toBe('งานในคาบเรียน คำสั่ง if');
+  });
+
+  it('extracts courseTitle and assignmentTitle from /g/tg/<courseId>/<assignmentId> grader URLs and handles generic document.title fallback', () => {
+    const doc = createDoc(`
+      <header>
+        <a href="/u/0/c/C999">ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569</a>
+        <a href="/u/0/c/C999/a/A888/details">Lab 03 - Loop & String</a>
+      </header>
+    `);
+    doc.title = 'Google Classroom';
+
+    const href = 'https://classroom.google.com/u/0/g/tg/C999/A888/stu1';
+    const ctx = detectClassroomContext(doc, href);
+    expect(ctx).toEqual({
+      courseTitle: 'ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569',
+      assignmentTitle: 'Lab 03 - Loop & String',
+    });
+  });
+
+  it('returns null context titles off classroom.google.com', () => {
+    const doc = createDoc('<div>Other site</div>');
+    doc.title = 'Some Document';
+    const status = inspectClassroomPage(doc, 'https://example.com/page');
+    expect(status.courseTitle).toBeNull();
+    expect(status.assignmentTitle).toBeNull();
   });
 });

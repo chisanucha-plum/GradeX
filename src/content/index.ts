@@ -29,6 +29,8 @@ function serializeStatus(status: ClassroomStatus): string {
     status.canFillComment,
     status.detectedMaxScore,
     status.studentKey,
+    status.courseTitle ?? null,
+    status.assignmentTitle ?? null,
     Boolean(status.isLateSubmission),
   ]);
 }
