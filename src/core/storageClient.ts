@@ -20,14 +20,37 @@ const AI_PROVIDERS = new Set<AiProviderType>(['gemini', 'local']);
 const LOCAL_API_FORMATS = new Set<LocalApiFormat>(['openai', 'ollama']);
 
 function getDefaultChromeStorageArea(): KeyValueArea {
-  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-    throw new Error('chrome.storage.local is not available in this environment');
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    const local = chrome.storage.local;
+    return {
+      get: (keys: string[]) => local.get(keys),
+      set: (items: Record<string, unknown>) => local.set(items),
+    };
   }
-  const local = chrome.storage.local;
-  return {
-    get: (keys: string[]) => local.get(keys),
-    set: (items: Record<string, unknown>) => local.set(items),
-  };
+  if (typeof localStorage !== 'undefined') {
+    return {
+      async get(keys: string[]) {
+        const out: Record<string, unknown> = {};
+        for (const key of keys) {
+          const raw = localStorage.getItem(key);
+          if (raw !== null) {
+            try {
+              out[key] = JSON.parse(raw);
+            } catch {
+              out[key] = raw;
+            }
+          }
+        }
+        return out;
+      },
+      async set(items: Record<string, unknown>) {
+        for (const [key, value] of Object.entries(items)) {
+          localStorage.setItem(key, JSON.stringify(value));
+        }
+      },
+    };
+  }
+  throw new Error('chrome.storage.local is not available in this environment');
 }
 
 function sanitizeAiConfig(raw: unknown): AiConfig {
