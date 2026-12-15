@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  detectLateSubmission,
   detectMaxScore,
   detectStudentKey,
   findGradeInput,
@@ -784,5 +785,70 @@ describe('Optional auto-post Private Comment (autoPostComment)', () => {
     expect(result.commentFilled).toBe(true);
     expect(result.commentPosted).toBeUndefined();
     expect(postSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Late submission detection (Done late / ส่งช้า)', () => {
+  const url = 'https://classroom.google.com/c/MTIz/a/NDU2/submissions/by-status/all/student/stu-late';
+
+  it('detects Done late in Google Classroom Grader top bar and exposes isLateSubmission: true', () => {
+    const doc = createDoc(`
+      <header>
+        <button aria-haspopup="listbox">Saifa</button>
+        <div class="status-group">
+          <span>Turned in</span>
+          <span>Done late</span>
+          <span>Not returned</span>
+        </div>
+        <button type="button">Return</button>
+      </header>
+      <aside>
+        <div><input id="g" aria-label="Enter grade" /><span>/5</span></div>
+      </aside>
+    `);
+
+    expect(detectLateSubmission(doc)).toBe(true);
+    expect(inspectClassroomPage(doc, url).isLateSubmission).toBe(true);
+  });
+
+  it('detects Thai late status chips (ส่งช้า / เสร็จสิ้นล่าช้า / ส่งงานช้า)', () => {
+    for (const label of ['ส่งช้า', 'เสร็จสิ้นล่าช้า', 'ส่งงานช้า', 'Turned in late']) {
+      const doc = createDoc(`
+        <div class="grader-toolbar">
+          <span>ส่งแล้ว</span>
+          <span>${label}</span>
+        </div>
+      `);
+      expect(detectLateSubmission(doc)).toBe(true);
+    }
+  });
+
+  it('returns false for on-time submissions and ignores Done late in nav, listbox, private comments, or filenames', () => {
+    const doc = createDoc(`
+      <nav>
+        <div>Done late</div>
+      </nav>
+      <div role="listbox">
+        <div role="option">Other Student - Done late</div>
+      </div>
+      <header>
+        <span>Turned in</span>
+        <span>Not returned</span>
+        <a href="/file">Done late.png</a>
+      </header>
+      <aside>
+        <div class="grade-card">
+          <input id="g" aria-label="Enter grade" /><span>/5</span>
+        </div>
+        <div class="pc-card">
+          <div>Private comments</div>
+          <div class="old-comment"><span>ส่งช้า</span></div>
+          <textarea aria-label="Add private comment...">Done late</textarea>
+        </div>
+      </aside>
+    `);
+
+    expect(detectLateSubmission(doc)).toBe(false);
+    expect(inspectClassroomPage(doc, url).isLateSubmission).toBe(false);
   });
 });

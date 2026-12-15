@@ -55,6 +55,8 @@ export interface AppPreferences {
   lastSelectedAssignmentId?: string;
   aiPanelExpanded?: boolean;
   autoPostComment?: boolean;
+  autoLatePenaltyEnabled?: boolean;
+  latePenaltyPoints?: number;
 }
 
 export interface GradingBankData {
@@ -105,6 +107,7 @@ export interface ClassroomStatus {
   canFillComment: boolean;
   detectedMaxScore: number | null;
   studentKey: string | null;
+  isLateSubmission?: boolean;
   needsRefresh?: boolean;
 }
 

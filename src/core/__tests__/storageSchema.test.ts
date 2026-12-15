@@ -617,6 +617,33 @@ describe('mergeGradingBank', () => {
 
     expect(validateGradingBank(merged).ok).toBe(true);
   });
+
+  it('validates and preserves autoLatePenaltyEnabled and latePenaltyPoints and rejects negative latePenaltyPoints', () => {
+    const base = createSeedGradingBank();
+    const withLate = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        autoLatePenaltyEnabled: true,
+        latePenaltyPoints: 1.5,
+      },
+    };
+    const valid = validateGradingBank(withLate);
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.data.preferences.autoLatePenaltyEnabled).toBe(true);
+      expect(valid.data.preferences.latePenaltyPoints).toBe(1.5);
+    }
+
+    const invalid = validateGradingBank({
+      ...base,
+      preferences: {
+        ...base.preferences,
+        latePenaltyPoints: -1,
+      },
+    });
+    expect(invalid.ok).toBe(false);
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {

@@ -586,6 +586,72 @@ export function detectStudentKey(doc: Document, href: string): string | null {
   return studentName ? `${urlPart}|${studentName}` : urlPart;
 }
 
+const LATE_STATUS_REGEX =
+  /^(?:done late|turned in late|handed in late|submitted late|late submission|ส่งช้า|ส่งงานช้า|เสร็จสิ้นล่าช้า|ส่งล่าช้า)$/i;
+
+function findPrivateCommentCard(
+  doc: Document,
+  commentInput: Element | null,
+  gradeInput: HTMLInputElement | null,
+): Element | null {
+  if (!commentInput) return null;
+  let card: Element | null = commentInput.parentElement;
+  let best: Element | null = card;
+  for (let depth = 0; depth < 5 && card && card !== doc.body && card !== doc.documentElement; depth++) {
+    if (gradeInput && card.contains(gradeInput)) {
+      break;
+    }
+    best = card;
+    card = card.parentElement;
+  }
+  return best;
+}
+
+/**
+ * Detects whether the active Classroom submission displays a late status badge
+ * (e.g. `Done late`, `Turned in late`, `ส่งช้า`, `เสร็จสิ้นล่าช้า`), ignoring navs,
+ * student listboxes, links/filenames, and Private Comment content.
+ */
+export function detectLateSubmission(
+  doc: Document,
+  gradeInput?: HTMLInputElement | null,
+  commentInput?: Element | null,
+): boolean {
+  const resolvedGrade = gradeInput === undefined ? findGradeInput(doc) : gradeInput;
+  const resolvedComment = commentInput === undefined ? findPrivateCommentInput(doc) : commentInput;
+  const privateCommentCard = findPrivateCommentCard(doc, resolvedComment, resolvedGrade);
+
+  const root = doc.body ?? doc.documentElement;
+  if (!root) return false;
+
+  const nodes = Array.from(root.querySelectorAll('span, div, p, strong, em, small, [role="status"]'));
+  for (const el of nodes) {
+    if (el.children.length > 0) {
+      continue;
+    }
+    const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+    if (!text || text.length > 40 || !LATE_STATUS_REGEX.test(text)) {
+      continue;
+    }
+    if (!isElementDisplayed(el)) {
+      continue;
+    }
+    if (
+      el.closest(
+        'input, textarea, [contenteditable], [role="textbox"], nav, [role="navigation"], [role="listbox"], [role="menu"], [role="option"], option, a[href]',
+      ) !== null
+    ) {
+      continue;
+    }
+    if (privateCommentCard && privateCommentCard.contains(el)) {
+      continue;
+    }
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Inspects the active document + URL to report Classroom grading readiness.
  */
@@ -597,6 +663,7 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
       canFillComment: false,
       detectedMaxScore: null,
       studentKey: null,
+      isLateSubmission: false,
     };
   }
 
@@ -609,5 +676,6 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
     canFillComment: commentInput !== null,
     detectedMaxScore: detectMaxScore(doc, gradeInput),
     studentKey: detectStudentKey(doc, href),
+    isLateSubmission: detectLateSubmission(doc, gradeInput, commentInput),
   };
 }

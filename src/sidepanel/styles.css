@@ -390,6 +390,29 @@ textarea:focus-visible,
   background: #f59e0b;
 }
 
+.late-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.late-banner-text {
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.late-banner-btn {
+  flex-shrink: 0;
+}
+
 /* AI Assist Bar */
 .ai-assist-card {
   padding: 0;

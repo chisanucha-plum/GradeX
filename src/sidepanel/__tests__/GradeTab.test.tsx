@@ -866,4 +866,105 @@ describe('GradeTab', () => {
       }),
     );
   });
+
+  it('auto-deducts late penalty on Done late without adding comment text, supports 1-click exempt, and resets on resetSignal', async () => {
+    const user = userEvent.setup();
+    const bank = createSeedGradingBank();
+
+    // On-time student -> no Done late banner, full score 10
+    const { rerender } = render(
+      <GradeTab
+        {...makeProps({
+          bank,
+          classroomStatus: makeReadyClassroomStatus({
+            detectedMaxScore: 5,
+            isLateSubmission: false,
+          }),
+        })}
+      />,
+    );
+    expect(screen.queryByTestId('late-banner')).not.toBeInTheDocument();
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('5');
+
+    // Late student -> amber banner, auto -1 -> score 4, comment preview stays empty
+    rerender(
+      <GradeTab
+        {...makeProps({
+          bank,
+          classroomStatus: makeReadyClassroomStatus({
+            detectedMaxScore: 5,
+            isLateSubmission: true,
+            studentKey: 'stu-late',
+          }),
+        })}
+      />,
+    );
+
+    const banner = screen.getByTestId('late-banner');
+    expect(banner).toHaveTextContent(/ส่งช้า/);
+    expect(banner).toHaveTextContent(/-1/);
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('4');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
+
+    // Selecting a -2 comment stacks cleanly: 5 - 2 - 1 = 2
+    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('2');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+      'ยังไม่ใช้ for',
+    );
+
+    // 1-click exempt restores +1 -> score 3
+    await user.click(screen.getByRole('button', { name: 'ยกเว้นส่งช้า' }));
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('3');
+    expect(screen.getByRole('button', { name: /หัก -1 กลับ/ })).toBeInTheDocument();
+
+    // Next late student (resetSignal increments) -> exemption resets -> auto -1 active again (score 4)
+    rerender(
+      <GradeTab
+        {...makeProps({
+          bank,
+          resetSignal: 1,
+          classroomStatus: makeReadyClassroomStatus({
+            detectedMaxScore: 5,
+            isLateSubmission: true,
+            studentKey: 'stu-late-2',
+          }),
+        })}
+      />,
+    );
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('4');
+    expect(screen.getByRole('button', { name: 'ยกเว้นส่งช้า' })).toBeInTheDocument();
+  });
+
+  it('warns without auto-deducting when autoLatePenaltyEnabled is false and allows 1-click manual late deduction', async () => {
+    const user = userEvent.setup();
+    const base = createSeedGradingBank();
+    const bank: GradingBankData = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        autoLatePenaltyEnabled: false,
+        latePenaltyPoints: 2,
+      },
+    };
+
+    render(
+      <GradeTab
+        {...makeProps({
+          bank,
+          classroomStatus: makeReadyClassroomStatus({
+            detectedMaxScore: 10,
+            isLateSubmission: true,
+          }),
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId('late-banner')).toBeInTheDocument();
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
+
+    await user.click(screen.getByRole('button', { name: /หัก -2/ }));
+    expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8');
+    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
+  });
 });

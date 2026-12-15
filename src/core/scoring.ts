@@ -6,6 +6,7 @@ export interface ScoreCalculationInput {
   scoringBase: ScoringBase;
   selectedComments: CommentItem[];
   manualScoreOverride: number | null;
+  extraDeduction?: number;
 }
 
 /** Result of hybrid score calculation including provenance. */
@@ -38,7 +39,7 @@ export function clampScore(value: number, maxScore: number): number {
  * 3. Base ('max' or 'zero') adjusted by 'add' and 'deduct' comments
  */
 export function calculateHybridScore(input: ScoreCalculationInput): ScoreCalculationResult {
-  const { maxScore, scoringBase, selectedComments, manualScoreOverride } = input;
+  const { maxScore, scoringBase, selectedComments, manualScoreOverride, extraDeduction } = input;
 
   if (
     manualScoreOverride !== null &&
@@ -72,6 +73,10 @@ export function calculateHybridScore(input: ScoreCalculationInput): ScoreCalcula
     } else if (comment.scoreMode === 'deduct') {
       total -= delta;
     }
+  }
+
+  if (typeof extraDeduction === 'number' && Number.isFinite(extraDeduction) && extraDeduction > 0) {
+    total -= extraDeduction;
   }
 
   return {

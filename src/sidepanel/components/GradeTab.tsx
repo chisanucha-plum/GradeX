@@ -347,6 +347,7 @@ export function GradeTab({
 
   const [isApplying, setIsApplying] = useState(false);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+  const [latePenaltyOverride, setLatePenaltyOverride] = useState<boolean | null>(null);
 
   const requestEpochRef = useRef(0);
   const prevResetSignalRef = useRef(resetSignal);
@@ -374,6 +375,7 @@ export function GradeTab({
     setAiSuggestedIds(new Set());
     setManualScoreOverride(null);
     setScoreDraft(null);
+    setLatePenaltyOverride(null);
     setExtraNote('');
     setIsPreviewCustom(false);
     setCustomPreviewText('');
@@ -439,6 +441,14 @@ export function GradeTab({
     [selectedCommentIds, activeCommentsById],
   );
 
+  const latePenaltyPoints = bank.preferences.latePenaltyPoints ?? 1;
+  const autoLatePenaltyEnabled = bank.preferences.autoLatePenaltyEnabled ?? true;
+  const isLatePenaltyApplied = Boolean(
+    classroomStatus.isLateSubmission &&
+      latePenaltyPoints > 0 &&
+      (latePenaltyOverride ?? autoLatePenaltyEnabled),
+  );
+
   const scoreResult = useMemo(
     () =>
       calculateHybridScore({
@@ -446,8 +456,16 @@ export function GradeTab({
         scoringBase,
         selectedComments,
         manualScoreOverride,
+        extraDeduction: isLatePenaltyApplied ? latePenaltyPoints : 0,
       }),
-    [effectiveMaxScore, scoringBase, selectedComments, manualScoreOverride],
+    [
+      effectiveMaxScore,
+      scoringBase,
+      selectedComments,
+      manualScoreOverride,
+      isLatePenaltyApplied,
+      latePenaltyPoints,
+    ],
   );
 
   const formattedPreviewText = useMemo(
@@ -844,6 +862,33 @@ export function GradeTab({
               {statusPill.label}
             </span>
           </div>
+
+          {classroomStatus.isLateSubmission ? (
+            <div className="late-banner" data-testid="late-banner" role="status">
+              <span className="late-banner-text">
+                {latePenaltyPoints <= 0
+                  ? 'ส่งช้า (Done late)'
+                  : isLatePenaltyApplied
+                    ? `ส่งช้า (Done late) • หัก -${latePenaltyPoints} คะแนน`
+                    : latePenaltyOverride === false
+                      ? 'ส่งช้า (Done late) • ยกเว้นแล้ว'
+                      : 'ส่งช้า (Done late) • ยังไม่หักคะแนน'}
+              </span>
+              {latePenaltyPoints > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm late-banner-btn"
+                  onClick={() => setLatePenaltyOverride(!isLatePenaltyApplied)}
+                >
+                  {isLatePenaltyApplied
+                    ? 'ยกเว้นส่งช้า'
+                    : latePenaltyOverride === false
+                      ? `หัก -${latePenaltyPoints} กลับ`
+                      : `หัก -${latePenaltyPoints}`}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <AiAssistBar

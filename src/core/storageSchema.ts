@@ -118,6 +118,10 @@ function clonePreferences(
     ...(lastSelectedAssignmentId !== undefined ? { lastSelectedAssignmentId } : {}),
     ...(prefs.aiPanelExpanded !== undefined ? { aiPanelExpanded: prefs.aiPanelExpanded } : {}),
     ...(prefs.autoPostComment !== undefined ? { autoPostComment: prefs.autoPostComment } : {}),
+    ...(prefs.autoLatePenaltyEnabled !== undefined
+      ? { autoLatePenaltyEnabled: prefs.autoLatePenaltyEnabled }
+      : {}),
+    ...(prefs.latePenaltyPoints !== undefined ? { latePenaltyPoints: prefs.latePenaltyPoints } : {}),
   };
 }
 
@@ -436,6 +440,12 @@ function validatePreferences(
   if (raw.autoPostComment !== undefined && typeof raw.autoPostComment !== 'boolean') {
     return { ok: false, error: 'autoPostComment ต้องเป็น boolean' };
   }
+  if (raw.autoLatePenaltyEnabled !== undefined && typeof raw.autoLatePenaltyEnabled !== 'boolean') {
+    return { ok: false, error: 'autoLatePenaltyEnabled ต้องเป็น boolean' };
+  }
+  if (raw.latePenaltyPoints !== undefined && !isNonNegativeNumber(raw.latePenaltyPoints)) {
+    return { ok: false, error: 'คะแนนที่หักเมื่อส่งช้าต้องเป็นตัวเลขที่ไม่ติดลบ' };
+  }
 
   const prefs: AppPreferences = {
     separator: raw.separator as CommentSeparator,
@@ -449,6 +459,10 @@ function validatePreferences(
       : {}),
     ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
     ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
+    ...(raw.autoLatePenaltyEnabled !== undefined
+      ? { autoLatePenaltyEnabled: raw.autoLatePenaltyEnabled }
+      : {}),
+    ...(raw.latePenaltyPoints !== undefined ? { latePenaltyPoints: raw.latePenaltyPoints } : {}),
   };
 
   return {

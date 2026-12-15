@@ -2060,6 +2060,36 @@ function GeneralBackupSection({
           <span>โพสต์คอมเมนต์อัตโนมัติหลังกรอก (ไม่กดปุ่ม Return)</span>
         </label>
 
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={bank.preferences.autoLatePenaltyEnabled ?? true}
+            onChange={(e) => updatePreferences({ autoLatePenaltyEnabled: e.target.checked })}
+          />
+          <span>หักคะแนนอัตโนมัติเมื่อส่งช้า (Done late) — ไม่เติมข้อความในคอมเมนต์</span>
+        </label>
+
+        <div>
+          <label htmlFor="pref-late-penalty" className="field-label">
+            คะแนนที่หักเมื่อส่งช้า (Done late)
+          </label>
+          <input
+            id="pref-late-penalty"
+            type="number"
+            min={0}
+            step="any"
+            inputMode="decimal"
+            className="input"
+            value={bank.preferences.latePenaltyPoints ?? 1}
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              if (!Number.isNaN(parsed) && Number.isFinite(parsed) && parsed >= 0) {
+                updatePreferences({ latePenaltyPoints: Math.round(parsed * 100) / 100 });
+              }
+            }}
+          />
+        </div>
+
         <div>
           <label htmlFor="pref-quick-scores" className="field-label">
             ปุ่มลัดคะแนน (คั่นด้วยจุลภาค)

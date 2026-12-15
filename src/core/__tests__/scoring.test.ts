@@ -206,3 +206,45 @@ describe('parseScoreInput', () => {
     expect(parseScoreInput('0')).toBe(0);
   });
 });
+
+describe('calculateHybridScore extraDeduction (Done late penalty)', () => {
+  it('subtracts extraDeduction alongside comment deductions and clamps to 0', () => {
+    const result = calculateHybridScore({
+      maxScore: 5,
+      scoringBase: 'max',
+      selectedComments: [makeComment('c1', 'deduct', 2)],
+      manualScoreOverride: null,
+      extraDeduction: 1,
+    });
+    expect(result).toEqual({ score: 2, source: 'calculated' });
+
+    const clamped = calculateHybridScore({
+      maxScore: 5,
+      scoringBase: 'max',
+      selectedComments: [makeComment('c1', 'deduct', 5)],
+      manualScoreOverride: null,
+      extraDeduction: 1,
+    });
+    expect(clamped).toEqual({ score: 0, source: 'calculated' });
+  });
+
+  it('respects manualScoreOverride and set (=x) precedence over extraDeduction', () => {
+    const setRes = calculateHybridScore({
+      maxScore: 10,
+      scoringBase: 'max',
+      selectedComments: [makeComment('c1', 'set', 0)],
+      manualScoreOverride: null,
+      extraDeduction: 1,
+    });
+    expect(setRes).toEqual({ score: 0, source: 'set', appliedCommentId: 'c1' });
+
+    const manualRes = calculateHybridScore({
+      maxScore: 10,
+      scoringBase: 'max',
+      selectedComments: [],
+      manualScoreOverride: 9,
+      extraDeduction: 1,
+    });
+    expect(manualRes).toEqual({ score: 9, source: 'manual' });
+  });
+});
