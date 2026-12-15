@@ -151,6 +151,7 @@ function clonePreferences(
     ...(lastSelectedAssignmentId !== undefined ? { lastSelectedAssignmentId } : {}),
     ...(prefs.aiPanelExpanded !== undefined ? { aiPanelExpanded: prefs.aiPanelExpanded } : {}),
     ...(prefs.autoPostComment !== undefined ? { autoPostComment: prefs.autoPostComment } : {}),
+    ...(prefs.autoNextStudent !== undefined ? { autoNextStudent: prefs.autoNextStudent } : {}),
     ...(prefs.autoLatePenaltyEnabled !== undefined
       ? { autoLatePenaltyEnabled: prefs.autoLatePenaltyEnabled }
       : {}),
@@ -475,6 +476,9 @@ function validatePreferences(
   if (raw.autoPostComment !== undefined && typeof raw.autoPostComment !== 'boolean') {
     return { ok: false, error: 'autoPostComment ต้องเป็น boolean' };
   }
+  if (raw.autoNextStudent !== undefined && typeof raw.autoNextStudent !== 'boolean') {
+    return { ok: false, error: 'autoNextStudent ต้องเป็น boolean' };
+  }
   if (raw.autoLatePenaltyEnabled !== undefined && typeof raw.autoLatePenaltyEnabled !== 'boolean') {
     return { ok: false, error: 'autoLatePenaltyEnabled ต้องเป็น boolean' };
   }
@@ -518,6 +522,7 @@ function validatePreferences(
       : {}),
     ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
     ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
+    ...(raw.autoNextStudent !== undefined ? { autoNextStudent: raw.autoNextStudent } : {}),
     ...(raw.autoLatePenaltyEnabled !== undefined
       ? { autoLatePenaltyEnabled: raw.autoLatePenaltyEnabled }
       : {}),

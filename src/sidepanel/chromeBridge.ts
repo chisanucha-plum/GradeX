@@ -31,7 +31,7 @@ export interface RuntimeEventSource {
 const CAPTURE_FALLBACK_ERROR =
   'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ';
 
-const CLIPBOARD_COPIED_SUFFIX = ' — คัดลอกข้อความลงคลิปบอร์ดให้แล้ว กด Ctrl+V วางได้เลย';
+const CLIPBOARD_COPIED_SUFFIX = ' (คัดลอกแล้ว Ctrl+V)';
 
 function defaultClassroomStatus(): ClassroomStatus {
   return {
@@ -87,27 +87,28 @@ function buildOutcomeSummary(
   result: FillResult,
   copiedToClipboard: boolean,
   requestedAutoPost: boolean,
+  requestedAutoNext: boolean,
 ): { notice: string; tone: 'success' | 'warning' | 'error' } {
   const clipboardSuffix = copiedToClipboard ? CLIPBOARD_COPIED_SUFFIX : '';
 
   if (result.needsRefresh) {
     return {
       tone: 'warning',
-      notice: `กรุณารีเฟรชหน้า Google Classroom 1 ครั้ง${clipboardSuffix}`,
+      notice: `รีเฟรชหน้า Classroom 1 ครั้ง${clipboardSuffix}`,
     };
   }
 
   if (result.reason === 'not_on_classroom') {
     return {
       tone: 'warning',
-      notice: `ไม่ได้อยู่หน้า Google Classroom${clipboardSuffix}`,
+      notice: `ไม่ได้อยู่หน้า Classroom${clipboardSuffix}`,
     };
   }
 
   if (result.gradeSkipped && result.commentSkipped) {
     return {
       tone: 'warning',
-      notice: 'ยังไม่ได้เลือกคะแนนหรือข้อความสำหรับกรอก',
+      notice: 'ยังไม่มีคะแนนหรือคอมเมนต์',
     };
   }
 
@@ -116,36 +117,53 @@ function buildOutcomeSummary(
   if (gradeOk && commentOk) {
     if (result.commentFilled && requestedAutoPost) {
       if (result.commentPosted) {
-        return {
-          tone: 'success',
-          notice: result.gradeFilled
-            ? 'กรอกคะแนนและโพสต์ Private Comment เรียบร้อย — อย่าลืมกด Return/ส่งคืนงาน ด้วยตัวเองนะครับ'
-            : 'โพสต์ Private Comment เรียบร้อย — อย่าลืมกด Return/ส่งคืนงาน ด้วยตัวเองนะครับ',
-        };
+        const prefix = result.gradeFilled ? 'กรอก + โพสต์แล้ว' : 'โพสต์แล้ว';
+        if (result.movedToNextStudent) {
+          return { tone: 'success', notice: `${prefix} • ไปคนถัดไป` };
+        }
+        if (requestedAutoNext && result.movedToNextStudent === false) {
+          return { tone: 'success', notice: `${prefix} (ไม่พบคนถัดไป)` };
+        }
+        return { tone: 'success', notice: `${prefix} (อย่าลืมส่งคืน)` };
       }
       return {
         tone: 'warning',
-        notice: result.gradeFilled
-          ? 'กรอกคะแนนและคอมเมนต์แล้ว แต่ปุ่ม Post ยังไม่พร้อมกดอัตโนมัติ (กรุณากด Post เอง)'
-          : 'กรอกคอมเมนต์แล้ว แต่ปุ่ม Post ยังไม่พร้อมกดอัตโนมัติ (กรุณากด Post เอง)',
+        notice: result.gradeFilled ? 'กรอกแล้ว กด Post เอง' : 'กรอกคอมเมนต์แล้ว กด Post เอง',
       };
     }
     if (result.gradeFilled && result.commentFilled) {
+      if (requestedAutoNext) {
+        return {
+          tone: 'warning',
+          notice: 'กรอกแล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)',
+        };
+      }
       return {
         tone: 'success',
-        notice:
-          'กรอกคะแนนและ Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
+        notice: 'กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)',
       };
     }
     if (result.gradeFilled) {
+      if (result.movedToNextStudent) {
+        return { tone: 'success', notice: 'กรอกคะแนนแล้ว • ไปคนถัดไป' };
+      }
+      if (requestedAutoNext && result.movedToNextStudent === false) {
+        return { tone: 'success', notice: 'กรอกคะแนนแล้ว (ไม่พบคนถัดไป)' };
+      }
       return {
         tone: 'success',
-        notice: 'กรอกคะแนนลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
+        notice: 'กรอกคะแนนแล้ว (อย่าลืมส่งคืน)',
+      };
+    }
+    if (requestedAutoNext) {
+      return {
+        tone: 'warning',
+        notice: 'กรอกคอมเมนต์แล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)',
       };
     }
     return {
       tone: 'success',
-      notice: 'กรอก Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์ ด้วยตัวเองนะครับ',
+      notice: 'กรอกคอมเมนต์แล้ว (อย่าลืมโพสต์)',
     };
   }
 
@@ -153,8 +171,8 @@ function buildOutcomeSummary(
     return {
       tone: 'warning',
       notice: copiedToClipboard
-        ? `กรอกคะแนนแล้ว แต่ไม่พบช่อง Private Comment${CLIPBOARD_COPIED_SUFFIX}`
-        : 'กรอกคะแนนแล้ว แต่ไม่พบช่อง Private Comment (กรุณาคัดลอกข้อความด้วยตนเอง)',
+        ? `กรอกคะแนนแล้ว ไม่พบช่องคอมเมนต์${CLIPBOARD_COPIED_SUFFIX}`
+        : 'กรอกคะแนนแล้ว ไม่พบช่องคอมเมนต์',
     };
   }
 
@@ -162,31 +180,31 @@ function buildOutcomeSummary(
     if (requestedAutoPost && result.commentPosted) {
       return {
         tone: 'warning',
-        notice: 'โพสต์ Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนนบนหน้านี้',
+        notice: 'โพสต์คอมเมนต์แล้ว ไม่พบช่องคะแนน',
       };
     }
     if (requestedAutoPost && !result.commentPosted) {
       return {
         tone: 'warning',
-        notice: 'กรอก Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนน และกด Post อัตโนมัติไม่ได้',
+        notice: 'กรอกคอมเมนต์แล้ว ไม่พบช่องคะแนน และกด Post ไม่ได้',
       };
     }
     return {
       tone: 'warning',
-      notice: 'กรอก Private Comment แล้ว แต่ไม่พบช่องกรอกคะแนนบนหน้านี้',
+      notice: 'กรอกคอมเมนต์แล้ว ไม่พบช่องคะแนน',
     };
   }
 
   if (result.reason === 'runtime_error') {
     return {
       tone: 'error',
-      notice: `ไม่สามารถติดต่อส่วนขยายบนหน้าเว็บได้${clipboardSuffix}`,
+      notice: `ติดต่อหน้าเว็บไม่ได้${clipboardSuffix}`,
     };
   }
 
   return {
     tone: 'warning',
-    notice: `ไม่พบช่องกรอกคะแนนหรือ Private Comment บนหน้านี้${clipboardSuffix}`,
+    notice: `ไม่พบช่องคะแนนหรือคอมเมนต์${clipboardSuffix}`,
   };
 }
 
@@ -268,6 +286,7 @@ export async function applyToClassroomWithFallback(
     result,
     copiedToClipboard,
     Boolean(payload.autoPostComment),
+    Boolean(payload.autoNextStudent),
   );
   return {
     result,

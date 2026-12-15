@@ -416,6 +416,152 @@ function isPostButtonCandidate(el: Element): boolean {
   );
 }
 
+const NEXT_STUDENT_TERMS = [
+  'next student',
+  'next submission',
+  'นักเรียนถัดไป',
+  'นักเรียนคนถัดไป',
+  'ผู้เรียนถัดไป',
+  'งานถัดไป',
+  'คนถัดไป',
+];
+
+const NEXT_STUDENT_EXCLUSIONS = [
+  'return',
+  'ส่งคืน',
+  'previous',
+  'prev',
+  'ก่อนหน้า',
+  'ย้อนกลับ',
+  'back',
+  'close',
+  'ปิด',
+  'next page',
+  'หน้าถัดไป',
+  'next file',
+  'ไฟล์ถัดไป',
+  'next attachment',
+  'ไฟล์แนบถัดไป',
+  'next slide',
+  'สไลด์ถัดไป',
+  'delete',
+  'ลบ',
+  'post',
+  'โพสต์',
+  'save',
+  'บันทึก',
+];
+
+const NEXT_ICON_REGEX = /^(?:chevron_right|navigate_next|keyboard_arrow_right|arrow_forward_ios|>|›)$/i;
+const PREV_OR_NEXT_ICON_REGEX =
+  /^(?:chevron_left|chevron_right|navigate_before|navigate_next|keyboard_arrow_left|keyboard_arrow_right|arrow_back_ios|arrow_forward_ios|<|>|‹|›)$/i;
+
+function getButtonLabelBundle(el: Element): string {
+  return [
+    getDescriptorText(el),
+    el.getAttribute('data-tooltip')?.toLowerCase() ?? '',
+    (el.textContent ?? '').trim().toLowerCase(),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function findStudentSelectorControl(doc: Document): Element | null {
+  const selectors = [
+    'header [role="combobox"], header button[aria-haspopup="listbox"]',
+    '[role="banner"] [role="combobox"], [role="banner"] button[aria-haspopup="listbox"]',
+    '[role="combobox"], button[aria-haspopup="listbox"]',
+  ];
+  for (const selector of selectors) {
+    const candidates = Array.from(doc.querySelectorAll(selector));
+    for (const el of candidates) {
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
+      if (!isElementDisplayed(el)) continue;
+      const desc = getDescriptorText(el);
+      if (desc.includes('ค้นหา') || desc.includes('search')) continue;
+      return el;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds Google Classroom's Next Student (`>`) navigation button in EN/TH or right next to the
+ * student selector, strictly excluding Return (`ส่งคืน`), Previous, and attachment navigation.
+ */
+export function findNextStudentButton(doc: Document): HTMLElement | null {
+  const root = doc.body ?? doc.documentElement;
+  if (!root) return null;
+
+  const allButtons = Array.from(root.querySelectorAll('button, [role="button"]')).filter(
+    (el) =>
+      isElementDisplayed(el) &&
+      el.closest('nav, [role="navigation"], [role="listbox"], [role="menu"]') === null,
+  );
+
+  for (const btn of allButtons) {
+    const combined = getButtonLabelBundle(btn);
+    if (!combined || includesAnyTerm(combined, NEXT_STUDENT_EXCLUSIONS)) {
+      continue;
+    }
+    if (includesAnyTerm(combined, NEXT_STUDENT_TERMS)) {
+      return btn as HTMLElement;
+    }
+  }
+
+  const studentControl = findStudentSelectorControl(doc);
+  if (!studentControl) {
+    return null;
+  }
+
+  const headerBoundary = studentControl.closest('header, [role="banner"]');
+  let container: Element | null = studentControl.parentElement;
+  for (let depth = 0; depth < 3 && container && container !== doc.body && container !== doc.documentElement; depth++) {
+    const followingButtons = Array.from(container.querySelectorAll('button, [role="button"]')).filter(
+      (btn) => {
+        if (btn === studentControl || studentControl.contains(btn)) return false;
+        if (!isElementDisplayed(btn)) return false;
+        if (!(studentControl.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          return false;
+        }
+        const combined = getButtonLabelBundle(btn);
+        return !includesAnyTerm(combined, NEXT_STUDENT_EXCLUSIONS);
+      },
+    );
+
+    const explicitNext = followingButtons.find((btn) => {
+      const text = (btn.textContent ?? '').trim().toLowerCase();
+      const aria = (btn.getAttribute('aria-label') ?? '').trim().toLowerCase();
+      const tooltip = (btn.getAttribute('data-tooltip') ?? '').trim().toLowerCase();
+      return (
+        aria === 'next' ||
+        aria === 'ถัดไป' ||
+        tooltip === 'next' ||
+        tooltip === 'ถัดไป' ||
+        NEXT_ICON_REGEX.test(text)
+      );
+    });
+    if (explicitNext) {
+      return explicitNext as HTMLElement;
+    }
+
+    const iconPair = followingButtons.filter((btn) => {
+      const text = (btn.textContent ?? '').trim();
+      return text.length === 0 || PREV_OR_NEXT_ICON_REGEX.test(text);
+    });
+    if (iconPair.length >= 2) {
+      return iconPair[1] as HTMLElement;
+    }
+
+    if (container === headerBoundary) {
+      break;
+    }
+    container = container.parentElement;
+  }
+
+  return null;
+}
+
 /**
  * Finds the Private Comment Post (`Post` / `โพสต์`) button scoped strictly to the container
  * around `commentInput`. Never matches `Return` / `ส่งคืน` or Class Comment buttons.

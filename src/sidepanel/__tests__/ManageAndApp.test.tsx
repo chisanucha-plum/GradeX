@@ -1322,4 +1322,37 @@ describe('ManageTab & App integration', () => {
       expect(mapped?.subjectId).not.toBe(pythonId);
     });
   });
+
+  it('persists autoPostComment and autoNextStudent toggles independently from GradeTab Done bar', async () => {
+    const user = userEvent.setup();
+    const harness = makeTestHarness({ bank: createSeedGradingBank() });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    const postToggle = await screen.findByRole('checkbox', { name: 'โพสต์ทันที' });
+    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' });
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+
+    await user.click(nextToggle);
+    await waitFor(() => {
+      const saved = harness.store.gradingBank as GradingBankData;
+      expect(saved.preferences.autoNextStudent).toBe(true);
+      expect(Boolean(saved.preferences.autoPostComment)).toBe(false);
+    });
+
+    await user.click(postToggle);
+    await waitFor(() => {
+      const saved = harness.store.gradingBank as GradingBankData;
+      expect(saved.preferences.autoPostComment).toBe(true);
+      expect(saved.preferences.autoNextStudent).toBe(true);
+    });
+  });
 });

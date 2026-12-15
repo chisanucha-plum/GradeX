@@ -103,8 +103,7 @@ describe('chromeBridge', () => {
       expect(outcome).toEqual({
         result: fillResult,
         copiedToClipboard: true,
-        notice:
-          'กรอกคะแนนแล้ว แต่ไม่พบช่อง Private Comment — คัดลอกข้อความลงคลิปบอร์ดให้แล้ว กด Ctrl+V วางได้เลย',
+        notice: 'กรอกคะแนนแล้ว ไม่พบช่องคอมเมนต์ (คัดลอกแล้ว Ctrl+V)',
         tone: 'warning',
       });
     });
@@ -128,7 +127,8 @@ describe('chromeBridge', () => {
 
       expect(outcome.copiedToClipboard).toBe(false);
       expect(outcome.tone).toBe('warning');
-      expect(outcome.notice).toContain('กรอกคะแนนแล้ว แต่ไม่พบช่อง Private Comment');
+      expect(outcome.notice).toContain('กรอกคะแนนแล้ว');
+      expect(outcome.notice).toContain('คอมเมนต์');
     });
 
     it('returns tone: success without touching clipboard when both grade and comment succeed', async () => {
@@ -151,7 +151,7 @@ describe('chromeBridge', () => {
       expect(clipboardWriter).not.toHaveBeenCalled();
       expect(outcome.copiedToClipboard).toBe(false);
       expect(outcome.tone).toBe('success');
-      expect(outcome.notice).toMatch(/โพสต์|ส่งคืน/);
+      expect(outcome.notice).toBe('กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)');
     });
 
     it('returns tone: success when one field succeeds and the other is skipped', async () => {
@@ -179,6 +179,7 @@ describe('chromeBridge', () => {
       expect(clipboardWriter).not.toHaveBeenCalled();
       expect(outcome.copiedToClipboard).toBe(false);
       expect(outcome.tone).toBe('success');
+      expect(outcome.notice).toBe('กรอกคะแนนแล้ว (อย่าลืมส่งคืน)');
     });
 
     it('copies comment and returns Thai refresh hint when needsRefresh=true', async () => {
@@ -203,7 +204,7 @@ describe('chromeBridge', () => {
       expect(clipboardWriter).toHaveBeenCalledWith(basePayload.commentText);
       expect(outcome.copiedToClipboard).toBe(true);
       expect(outcome.tone).toBe('warning');
-      expect(outcome.notice).toContain('กรุณารีเฟรชหน้า Google Classroom 1 ครั้ง');
+      expect(outcome.notice).toContain('รีเฟรชหน้า Classroom 1 ครั้ง');
     });
 
     it('copies comment and warns clearly when not on Google Classroom', async () => {
@@ -227,7 +228,7 @@ describe('chromeBridge', () => {
       expect(clipboardWriter).toHaveBeenCalledWith(basePayload.commentText);
       expect(outcome.copiedToClipboard).toBe(true);
       expect(outcome.tone).toBe('warning');
-      expect(outcome.notice).toContain('ไม่ได้อยู่หน้า Google Classroom');
+      expect(outcome.notice).toContain('ไม่ได้อยู่หน้า Classroom');
     });
 
     it('warns when Private Comment filled but Grade input was not found', async () => {
@@ -250,7 +251,7 @@ describe('chromeBridge', () => {
       expect(clipboardWriter).not.toHaveBeenCalled();
       expect(outcome.copiedToClipboard).toBe(false);
       expect(outcome.tone).toBe('warning');
-      expect(outcome.notice).toContain('Private Comment');
+      expect(outcome.notice).toContain('คอมเมนต์');
       expect(outcome.notice).toContain('คะแนน');
     });
 
@@ -527,6 +528,95 @@ describe('chromeBridge', () => {
 
       expect(outcome.tone).toBe('warning');
       expect(outcome.notice).toContain('Post');
+    });
+
+    it('reports concise notices for autoNextStudent success, missing next button, and unposted comment guard', async () => {
+      const clipboardWriter = vi.fn().mockResolvedValue(undefined);
+
+      const nextPosted = await applyToClassroomWithFallback(
+        {
+          score: 4,
+          commentText: 'ยังไม่ใช้ for',
+          commentFillMode: 'append',
+          autoPostComment: true,
+          autoNextStudent: true,
+        },
+        clipboardWriter,
+        vi.fn().mockResolvedValue({
+          gradeFilled: true,
+          commentFilled: true,
+          commentPosted: true,
+          movedToNextStudent: true,
+          gradeSkipped: false,
+          commentSkipped: false,
+          detectedMaxScore: 5,
+        }),
+      );
+      expect(nextPosted.tone).toBe('success');
+      expect(nextPosted.notice).toBe('กรอก + โพสต์แล้ว • ไปคนถัดไป');
+
+      const nextScoreOnly = await applyToClassroomWithFallback(
+        {
+          score: 5,
+          commentText: '',
+          commentFillMode: 'append',
+          autoPostComment: false,
+          autoNextStudent: true,
+        },
+        clipboardWriter,
+        vi.fn().mockResolvedValue({
+          gradeFilled: true,
+          commentFilled: false,
+          movedToNextStudent: true,
+          gradeSkipped: false,
+          commentSkipped: true,
+          detectedMaxScore: 5,
+        }),
+      );
+      expect(nextScoreOnly.tone).toBe('success');
+      expect(nextScoreOnly.notice).toBe('กรอกคะแนนแล้ว • ไปคนถัดไป');
+
+      const noNextBtn = await applyToClassroomWithFallback(
+        {
+          score: 5,
+          commentText: '',
+          commentFillMode: 'append',
+          autoPostComment: false,
+          autoNextStudent: true,
+        },
+        clipboardWriter,
+        vi.fn().mockResolvedValue({
+          gradeFilled: true,
+          commentFilled: false,
+          movedToNextStudent: false,
+          gradeSkipped: false,
+          commentSkipped: true,
+          detectedMaxScore: 5,
+        }),
+      );
+      expect(noNextBtn.tone).toBe('success');
+      expect(noNextBtn.notice).toBe('กรอกคะแนนแล้ว (ไม่พบคนถัดไป)');
+
+      const unpostedGuard = await applyToClassroomWithFallback(
+        {
+          score: 4,
+          commentText: 'ยังไม่ใช้ for',
+          commentFillMode: 'append',
+          autoPostComment: false,
+          autoNextStudent: true,
+        },
+        clipboardWriter,
+        vi.fn().mockResolvedValue({
+          gradeFilled: true,
+          commentFilled: true,
+          movedToNextStudent: false,
+          gradeSkipped: false,
+          commentSkipped: false,
+          detectedMaxScore: 5,
+        }),
+      );
+      expect(unpostedGuard.tone).toBe('warning');
+      expect(unpostedGuard.notice).toBe('กรอกแล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)');
     });
   });
 });

@@ -60,6 +60,7 @@ export interface AppPreferences {
   lastSelectedAssignmentId?: string;
   aiPanelExpanded?: boolean;
   autoPostComment?: boolean;
+  autoNextStudent?: boolean;
   autoLatePenaltyEnabled?: boolean;
   latePenaltyPoints?: number;
   autoMatchContext?: boolean;
@@ -125,12 +126,14 @@ export interface FillClassroomPayload {
   commentText: string;
   commentFillMode: CommentFillMode;
   autoPostComment?: boolean;
+  autoNextStudent?: boolean;
 }
 
 export interface FillResult {
   gradeFilled: boolean;
   commentFilled: boolean;
   commentPosted?: boolean;
+  movedToNextStudent?: boolean;
   gradeSkipped: boolean;
   commentSkipped: boolean;
   detectedMaxScore: number | null;

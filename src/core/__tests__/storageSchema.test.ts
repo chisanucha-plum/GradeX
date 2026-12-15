@@ -746,6 +746,26 @@ describe('mergeGradingBank', () => {
       assignmentId: sqlAsn.id,
     });
   });
+
+  it('validates and preserves autoNextStudent preference and rejects non-boolean values', () => {
+    const base = createSeedGradingBank();
+    const withNext: GradingBankData = {
+      ...base,
+      preferences: { ...base.preferences, autoNextStudent: true },
+    };
+    const exported = serializeGradingBankExport(withNext);
+    const parsed = validateGradingBank(JSON.parse(exported));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.preferences.autoNextStudent).toBe(true);
+    }
+
+    const bad = validateGradingBank({
+      ...base,
+      preferences: { ...base.preferences, autoNextStudent: 'yes' },
+    });
+    expect(bad.ok).toBe(false);
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {

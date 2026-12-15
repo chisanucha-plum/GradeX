@@ -63,8 +63,7 @@ function makeProps(overrides: Partial<GradeTabProps> = {}): GradeTabProps {
           detectedMaxScore: 10,
         },
         copiedToClipboard: false,
-        notice:
-          'กรอกคะแนนและ Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
+        notice: 'กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)',
         tone: 'success',
       }),
     ),
@@ -464,7 +463,7 @@ describe('GradeTab', () => {
     render(<GradeTab {...props} />);
 
     await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
-    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
 
     await waitFor(() => {
       expect(props.onApplyToClassroom).toHaveBeenCalledWith({
@@ -472,13 +471,12 @@ describe('GradeTab', () => {
         commentText: 'ยังไม่ใช้ for',
         commentFillMode: 'append',
         autoPostComment: false,
+        autoNextStudent: false,
       });
     });
 
     const noticeBanner = await screen.findByTestId('action-notice');
-    expect(noticeBanner).toHaveTextContent(
-      'กรอกคะแนนและ Private Comment ลง Classroom แล้ว — อย่าลืมตรวจสอบและกด โพสต์/ส่งคืน ด้วยตัวเองนะครับ',
-    );
+    expect(noticeBanner).toHaveTextContent('กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)');
   });
 
   it('ignores stale AI rejection after resetSignal and after manual ล้างค่า', async () => {
@@ -569,7 +567,7 @@ describe('GradeTab', () => {
     );
   });
 
-  it('re-enables กรอกลง Classroom and ignores stale notice when resetSignal, ล้างค่า, or context switch happens mid-apply', async () => {
+  it('re-enables Done and ignores stale notice when resetSignal, ล้างค่า, or context switch happens mid-apply', async () => {
     const user = userEvent.setup();
     let resolveFirstApply!: (value: ApplyOutcome) => void;
     let rejectSecondApply!: (reason?: unknown) => void;
@@ -600,8 +598,8 @@ describe('GradeTab', () => {
     const { rerender } = render(<GradeTab {...props} />);
 
     // 1. In-flight apply interrupted by resetSignal increment
-    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
-    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'กำลังส่ง...' })).toBeDisabled();
 
     rerender(
       <GradeTab
@@ -611,7 +609,7 @@ describe('GradeTab', () => {
       />,
     );
 
-    const applyButtonAfterReset = screen.getByRole('button', { name: 'กรอกลง Classroom' });
+    const applyButtonAfterReset = screen.getByRole('button', { name: 'Done' });
     expect(applyButtonAfterReset).toBeEnabled();
 
     await act(async () => {
@@ -632,11 +630,11 @@ describe('GradeTab', () => {
     expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
 
     // 2. In-flight apply interrupted by manual ล้างค่า
-    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
-    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'กำลังส่ง...' })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
-    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
 
     await act(async () => {
       rejectSecondApply(new Error('stale apply error'));
@@ -645,8 +643,8 @@ describe('GradeTab', () => {
     expect(screen.queryByTestId('action-notice')).not.toBeInTheDocument();
 
     // 3. In-flight apply interrupted by switching assignment (contextKey change)
-    await user.click(screen.getByRole('button', { name: 'กรอกลง Classroom' }));
-    expect(screen.getByRole('button', { name: 'กำลังกรอก...' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'กำลังส่ง...' })).toBeDisabled();
 
     const bankWithoutAssignment: GradingBankData = {
       ...props.bank,
@@ -656,7 +654,7 @@ describe('GradeTab', () => {
       },
     };
     rerender(<GradeTab {...props} resetSignal={1} bank={bankWithoutAssignment} />);
-    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
 
     await act(async () => {
       resolveThirdApply({
@@ -806,21 +804,23 @@ describe('GradeTab', () => {
     expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
   });
 
-  it('toggles autoPostComment, switches primary button label, and forwards autoPostComment to onApplyToClassroom', async () => {
+  it('keeps primary button labeled Done and toggles autoPostComment and autoNextStudent independently', async () => {
     const user = userEvent.setup();
     const bank = createSeedGradingBank();
     const onToggleAutoPostComment = vi.fn();
+    const onToggleAutoNextStudent = vi.fn();
     const onApplyToClassroom = vi.fn().mockResolvedValue({
       result: {
         gradeFilled: true,
         commentFilled: true,
         commentPosted: true,
+        movedToNextStudent: true,
         gradeSkipped: false,
         commentSkipped: false,
         detectedMaxScore: 10,
       },
       copiedToClipboard: false,
-      notice: 'กรอกคะแนนและโพสต์ Private Comment เรียบร้อย',
+      notice: 'กรอก + โพสต์แล้ว • ไปคนถัดไป',
       tone: 'success' as const,
     });
 
@@ -829,40 +829,49 @@ describe('GradeTab', () => {
         {...makeProps({
           bank,
           onToggleAutoPostComment,
+          onToggleAutoNextStudent,
           onApplyToClassroom,
         })}
       />,
     );
 
-    const toggle = screen.getByRole('checkbox', { name: /โพสต์คอมเมนต์ทันทีหลังกรอก/ });
-    expect(toggle).not.toBeChecked();
-    expect(screen.getByRole('button', { name: 'กรอกลง Classroom' })).toBeInTheDocument();
+    const postToggle = screen.getByRole('checkbox', { name: 'โพสต์ทันที' });
+    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' });
+    expect(postToggle).not.toBeChecked();
+    expect(nextToggle).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
 
-    await user.click(toggle);
+    await user.click(postToggle);
     expect(onToggleAutoPostComment).toHaveBeenCalledWith(true);
+
+    await user.click(nextToggle);
+    expect(onToggleAutoNextStudent).toHaveBeenCalledWith(true);
 
     const updatedBank = {
       ...bank,
-      preferences: { ...bank.preferences, autoPostComment: true },
+      preferences: { ...bank.preferences, autoPostComment: true, autoNextStudent: true },
     };
     rerender(
       <GradeTab
         {...makeProps({
           bank: updatedBank,
           onToggleAutoPostComment,
+          onToggleAutoNextStudent,
           onApplyToClassroom,
         })}
       />,
     );
 
-    expect(screen.getByRole('checkbox', { name: /โพสต์คอมเมนต์ทันทีหลังกรอก/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'โพสต์ทันที' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' })).toBeChecked();
     await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
-    await user.click(screen.getByRole('button', { name: 'กรอก + โพสต์คอมเมนต์' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
 
     expect(onApplyToClassroom).toHaveBeenCalledWith(
       expect.objectContaining({
         commentText: 'ยังไม่ใช้ for',
         autoPostComment: true,
+        autoNextStudent: true,
       }),
     );
   });

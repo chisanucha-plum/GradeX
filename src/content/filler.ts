@@ -2,6 +2,7 @@ import type { FillClassroomPayload, FillResult } from '../core/types';
 import {
   detectMaxScore,
   findGradeInput,
+  findNextStudentButton,
   findPrivateCommentInput,
   findPrivateCommentPostButton,
   isButtonEnabled,
@@ -96,7 +97,11 @@ function readCommentText(el: HTMLTextAreaElement | HTMLElement): string {
 function fillClassroomFieldsInternal(
   doc: Document,
   payload: FillClassroomPayload,
-): { result: FillResult; commentInput: HTMLTextAreaElement | HTMLElement | null } {
+): {
+  result: FillResult;
+  gradeInput: HTMLInputElement | null;
+  commentInput: HTMLTextAreaElement | HTMLElement | null;
+} {
   const gradeInput = findGradeInput(doc);
   const detectedMaxScore = detectMaxScore(doc, gradeInput);
 
@@ -154,6 +159,7 @@ function fillClassroomFieldsInternal(
       detectedMaxScore,
       ...(reason ? { reason } : {}),
     },
+    gradeInput,
     commentInput: matchedCommentInput,
   };
 }
@@ -169,42 +175,111 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function blurGradeInput(el: HTMLInputElement): void {
+  const hadFocus = el.ownerDocument?.activeElement === el;
+  el.blur();
+  if (!hadFocus) {
+    const win = el.ownerDocument?.defaultView;
+    const FocusEventCtor = win?.FocusEvent ?? FocusEvent;
+    el.dispatchEvent(new FocusEventCtor('blur', { bubbles: false }));
+    el.dispatchEvent(new FocusEventCtor('focusout', { bubbles: true }));
+  }
+}
+
+export interface FillActionOptions {
+  maxWaitMs?: number;
+  pollIntervalMs?: number;
+  postSettleMaxWaitMs?: number;
+  scoreSettleDelayMs?: number;
+  nextStudentDelayMs?: number;
+}
+
 /**
- * Fills Grade and Private Comment fields, and when `payload.autoPostComment` is true,
- * waits briefly for the Private Comment Post button to enable and clicks it once.
+ * Fills Grade and Private Comment fields, optionally posts the Private Comment,
+ * and optionally advances to the next student (`>`).
  * Never clicks Google Classroom's Return (`ส่งคืน`) button.
  */
 export async function fillAndOptionallyPostClassroomFields(
   doc: Document,
   payload: FillClassroomPayload,
-  options: { maxWaitMs?: number; pollIntervalMs?: number } = {},
+  options: FillActionOptions = {},
 ): Promise<FillResult> {
-  const { result, commentInput } = fillClassroomFieldsInternal(doc, payload);
-  if (!payload.autoPostComment || !result.commentFilled || !commentInput) {
-    return result;
-  }
-
-  const maxWaitMs = options.maxWaitMs ?? 500;
+  const { result, gradeInput, commentInput } = fillClassroomFieldsInternal(doc, payload);
   const pollIntervalMs = options.pollIntervalMs ?? 50;
-  const deadline = Date.now() + maxWaitMs;
+  let currentResult: FillResult = result;
+  let waitedForPost = false;
 
-  while (true) {
-    const postBtn = findPrivateCommentPostButton(doc, commentInput);
-    if (postBtn && isButtonEnabled(postBtn)) {
-      postBtn.click();
-      return {
-        ...result,
-        commentPosted: true,
-      };
+  if (payload.autoPostComment && currentResult.commentFilled && commentInput) {
+    const maxWaitMs = options.maxWaitMs ?? 500;
+    const deadline = Date.now() + maxWaitMs;
+    let posted = false;
+
+    while (true) {
+      const postBtn = findPrivateCommentPostButton(doc, commentInput);
+      if (postBtn && isButtonEnabled(postBtn)) {
+        postBtn.click();
+        posted = true;
+        break;
+      }
+      if (Date.now() >= deadline) {
+        break;
+      }
+      await delay(pollIntervalMs);
     }
 
-    if (Date.now() >= deadline) {
-      return {
-        ...result,
-        commentPosted: false,
-      };
+    currentResult = { ...currentResult, commentPosted: posted };
+    if (posted && payload.autoNextStudent) {
+      waitedForPost = true;
+      const postSettleDeadline = Date.now() + (options.postSettleMaxWaitMs ?? 700);
+      while (readCommentText(commentInput).length > 0 && Date.now() < postSettleDeadline) {
+        await delay(pollIntervalMs);
+      }
+      const nextStudentDelayMs = options.nextStudentDelayMs ?? 150;
+      if (nextStudentDelayMs > 0) {
+        await delay(nextStudentDelayMs);
+      }
     }
-
-    await delay(pollIntervalMs);
   }
+
+  if (!payload.autoNextStudent) {
+    return currentResult;
+  }
+
+  const gradeOk = currentResult.gradeFilled || currentResult.gradeSkipped;
+  const commentOk = currentResult.commentFilled || currentResult.commentSkipped;
+  const hasWork = currentResult.gradeFilled || currentResult.commentFilled;
+  const commentSafelyHandled =
+    !currentResult.commentFilled ||
+    (Boolean(payload.autoPostComment) && currentResult.commentPosted === true);
+
+  if (!gradeOk || !commentOk || !hasWork || !commentSafelyHandled) {
+    return {
+      ...currentResult,
+      movedToNextStudent: false,
+    };
+  }
+
+  if (!waitedForPost) {
+    if (currentResult.gradeFilled && gradeInput) {
+      blurGradeInput(gradeInput);
+    }
+    const scoreSettleDelayMs = options.scoreSettleDelayMs ?? 350;
+    if (scoreSettleDelayMs > 0) {
+      await delay(scoreSettleDelayMs);
+    }
+  }
+
+  const nextBtn = findNextStudentButton(doc);
+  if (nextBtn && isButtonEnabled(nextBtn)) {
+    nextBtn.click();
+    return {
+      ...currentResult,
+      movedToNextStudent: true,
+    };
+  }
+
+  return {
+    ...currentResult,
+    movedToNextStudent: false,
+  };
 }

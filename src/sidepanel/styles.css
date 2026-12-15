@@ -933,6 +933,18 @@ textarea:focus-visible,
   margin-bottom: 0;
 }
 
+.dock-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.switch-row--compact {
+  gap: 6px;
+  font-size: 12px;
+}
+
 .dock-actions {
   display: grid;
   grid-template-columns: 1fr auto auto;

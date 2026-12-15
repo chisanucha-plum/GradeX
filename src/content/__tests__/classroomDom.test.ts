@@ -5,6 +5,7 @@ import {
   detectMaxScore,
   detectStudentKey,
   findGradeInput,
+  findNextStudentButton,
   findPrivateCommentInput,
   inspectClassroomPage,
   isElementVisible,
@@ -934,5 +935,242 @@ describe('Classroom course & assignment context detection', () => {
       courseTitle: 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
       assignmentTitle: null,
     });
+  });
+});
+
+describe('Next student navigation & autoNextStudent', () => {
+  it('finds Next student button in EN, TH, and icon-only chevron pair while never matching Return, Previous, or attachment nav', () => {
+    const enDoc = createDoc(`
+      <header>
+        <div role="combobox">Saifa Sirikaew</div>
+        <button id="prev" aria-label="Previous student">&lt;</button>
+        <button id="next" aria-label="Next student">&gt;</button>
+        <button id="ret">Return</button>
+      </header>
+      <main>
+        <button id="next-file" aria-label="Next attachment">&gt;</button>
+      </main>
+    `);
+    expect(findNextStudentButton(enDoc)?.id).toBe('next');
+
+    const thDoc = createDoc(`
+      <header>
+        <button id="prev-th" aria-label="นักเรียนก่อนหน้า">&lt;</button>
+        <button id="next-th" aria-label="นักเรียนถัดไป">&gt;</button>
+        <button id="ret-th">ส่งคืน</button>
+      </header>
+    `);
+    expect(findNextStudentButton(thDoc)?.id).toBe('next-th');
+
+    // Icon-only fallback: 2 icon buttons right after student combobox (< then >)
+    const iconDoc = createDoc(`
+      <header>
+        <div class="student-bar">
+          <button aria-haspopup="listbox">Saifa Sirikaew</button>
+          <button id="icon-prev" title=""><span>chevron_left</span></button>
+          <button id="icon-next" title=""><span>chevron_right</span></button>
+        </div>
+        <button id="ret2">Return</button>
+      </header>
+    `);
+    expect(findNextStudentButton(iconDoc)?.id).toBe('icon-next');
+
+    // Only Return + Next attachment present -> must return null
+    const unsafeDoc = createDoc(`
+      <header>
+        <button id="prev-only" aria-label="Previous student">&lt;</button>
+        <button id="ret-only">Return</button>
+      </header>
+      <main><button aria-label="Next file">Next</button></main>
+    `);
+    expect(findNextStudentButton(unsafeDoc)).toBeNull();
+  });
+
+  it('posts comment then clicks Next student when autoPostComment=true and autoNextStudent=true (never clicks Return)', async () => {
+    const doc = createDoc(`
+      <header>
+        <div role="combobox">Student 1</div>
+        <button id="prev" aria-label="Previous student">&lt;</button>
+        <button id="next" aria-label="Next student">&gt;</button>
+        <button id="ret">Return</button>
+      </header>
+      <aside>
+        <div><input id="grade" aria-label="Enter grade" /><span>/5</span></div>
+        <div class="pc">
+          <div>Private comments</div>
+          <div id="comment" contenteditable="plaintext-only" role="textbox" aria-label="Add private comment..."></div>
+          <button id="post" disabled>Post</button>
+        </div>
+      </aside>
+    `);
+
+    const events: string[] = [];
+    const gradeInput = doc.getElementById('grade') as HTMLInputElement;
+    const commentEl = doc.getElementById('comment') as HTMLElement;
+    const postBtn = doc.getElementById('post') as HTMLButtonElement;
+    const nextBtn = doc.getElementById('next') as HTMLButtonElement;
+    const retBtn = doc.getElementById('ret') as HTMLButtonElement;
+
+    gradeInput.addEventListener('blur', () => events.push('grade-blur'));
+    commentEl.addEventListener('input', () => {
+      postBtn.disabled = false;
+    });
+    postBtn.addEventListener('click', () => {
+      events.push('post');
+      commentEl.textContent = '';
+    });
+    nextBtn.addEventListener('click', () => events.push('next'));
+    retBtn.addEventListener('click', () => events.push('return'));
+
+    const res = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: 4,
+        commentText: 'ยังไม่ใช้ for',
+        commentFillMode: 'append',
+        autoPostComment: true,
+        autoNextStudent: true,
+      },
+      { maxWaitMs: 50, pollIntervalMs: 5, postSettleMaxWaitMs: 50, scoreSettleDelayMs: 5, nextStudentDelayMs: 5 },
+    );
+
+    expect(res.gradeFilled).toBe(true);
+    expect(res.commentFilled).toBe(true);
+    expect(res.commentPosted).toBe(true);
+    expect(res.movedToNextStudent).toBe(true);
+    expect(events).toContain('post');
+    expect(events).toContain('next');
+    expect(events.indexOf('post')).toBeLessThan(events.indexOf('next'));
+    expect(events).not.toContain('return');
+  });
+
+  it('blurs grade and clicks Next student on score-only fill when autoNextStudent=true and autoPostComment=false', async () => {
+    const doc = createDoc(`
+      <header>
+        <button id="next" aria-label="Next student">&gt;</button>
+        <button id="ret">Return</button>
+      </header>
+      <aside>
+        <div><input id="grade" aria-label="Enter grade" /><span>/5</span></div>
+      </aside>
+    `);
+    const events: string[] = [];
+    doc.getElementById('grade')!.addEventListener('blur', () => events.push('blur'));
+    doc.getElementById('next')!.addEventListener('click', () => events.push('next'));
+
+    const res = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: 5,
+        commentText: '',
+        commentFillMode: 'append',
+        autoPostComment: false,
+        autoNextStudent: true,
+      },
+      { scoreSettleDelayMs: 5, nextStudentDelayMs: 5 },
+    );
+
+    expect(res.gradeFilled).toBe(true);
+    expect(res.movedToNextStudent).toBe(true);
+    expect(events).toEqual(['blur', 'next']);
+  });
+
+  it('does NOT click Next student when comment is filled but unposted (autoPostComment=false) or when Next button is disabled', async () => {
+    const doc = createDoc(`
+      <header>
+        <button id="next" aria-label="Next student">&gt;</button>
+      </header>
+      <aside>
+        <div><input id="grade" aria-label="Enter grade" /><span>/5</span></div>
+        <div class="pc">
+          <div>Private comments</div>
+          <textarea id="comment" aria-label="Add private comment..."></textarea>
+          <button id="post">Post</button>
+        </div>
+      </aside>
+    `);
+    const nextClick = vi.fn();
+    doc.getElementById('next')!.addEventListener('click', nextClick);
+
+    const unpostedRes = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: 4,
+        commentText: 'ยังไม่ใช้ for',
+        commentFillMode: 'append',
+        autoPostComment: false,
+        autoNextStudent: true,
+      },
+      { scoreSettleDelayMs: 5, nextStudentDelayMs: 5 },
+    );
+    expect(unpostedRes.commentFilled).toBe(true);
+    expect(unpostedRes.movedToNextStudent).toBe(false);
+    expect(nextClick).not.toHaveBeenCalled();
+
+    // Last student (disabled next button) on score-only
+    (doc.getElementById('next') as HTMLButtonElement).disabled = true;
+    const lastRes = await fillAndOptionallyPostClassroomFields(
+      doc,
+      {
+        score: 5,
+        commentText: '',
+        commentFillMode: 'append',
+        autoPostComment: false,
+        autoNextStudent: true,
+      },
+      { scoreSettleDelayMs: 5, nextStudentDelayMs: 5 },
+    );
+    expect(lastRes.gradeFilled).toBe(true);
+    expect(lastRes.movedToNextStudent).toBe(false);
+    expect(nextClick).not.toHaveBeenCalled();
+  });
+
+  it('initClassroomContentScript handles FILL_CLASSROOM asynchronously when autoNextStudent=true even if autoPostComment=false', async () => {
+    const doc = createDoc(`
+      <header><button id="next" aria-label="Next student">&gt;</button></header>
+      <aside><div><input id="grade" aria-label="Enter grade" /><span>/5</span></div></aside>
+    `);
+    const nextClick = vi.fn();
+    doc.getElementById('next')!.addEventListener('click', nextClick);
+
+    let handler!: (
+      message: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (res: unknown) => void,
+    ) => boolean | void;
+
+    const controller = initClassroomContentScript({
+      doc,
+      win: window,
+      getHref: () => 'https://classroom.google.com/c/1/a/2/submissions/s1',
+      onMessageAddListener: (fn) => {
+        handler = fn;
+      },
+      sendMessage: vi.fn(),
+    });
+
+    const response = await new Promise<unknown>((resolve) => {
+      const keepAlive = handler(
+        {
+          type: 'FILL_CLASSROOM',
+          payload: {
+            score: 5,
+            commentText: '',
+            commentFillMode: 'append',
+            autoPostComment: false,
+            autoNextStudent: true,
+          },
+        },
+        {},
+        resolve,
+      );
+      expect(keepAlive).toBe(true);
+    });
+
+    controller.cleanup();
+    expect(response).toEqual(
+      expect.objectContaining({ gradeFilled: true, movedToNextStudent: true }),
+    );
+    expect(nextClick).toHaveBeenCalledTimes(1);
   });
 });

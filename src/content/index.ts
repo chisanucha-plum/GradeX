@@ -89,13 +89,19 @@ export function initClassroomContentScript(
       return;
     }
     if (message.type === 'FILL_CLASSROOM') {
-      if (message.payload?.autoPostComment) {
+      if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(
           (result) => {
             sendResponse(result);
           },
           () => {
-            sendResponse(fillClassroomFields(doc, { ...message.payload, autoPostComment: false }));
+            sendResponse(
+              fillClassroomFields(doc, {
+                ...message.payload,
+                autoPostComment: false,
+                autoNextStudent: false,
+              }),
+            );
           },
         );
         return true;
