@@ -2,8 +2,6 @@
 
 A local Chrome Side Panel extension for grading Google Classroom submissions without using the Google Classroom API. Pick reusable comments, calculate scores, and fill the Grade and Private Comment boxes directly in the browser.
 
-![Side Panel preview](docs/images/sidepanel-preview.png)
-
 ## What it does
 
 - Groups reusable comments into three levels (assignment, subject, and global) so you can use the same bank structure across different courses.
