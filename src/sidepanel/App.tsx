@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateSubmission, testAiConnection } from '../ai/evaluator';
+import {
+  buildContextKeys,
+  resolveContextMatch,
+  upsertContextMapping,
+} from '../core/contextMatcher';
 import { createStorageClient } from '../core/storageClient';
 import { createDefaultAiConfig, createSeedGradingBank } from '../core/storageSchema';
 import type {
@@ -114,7 +119,11 @@ export function App({
   const autoResetRef = useRef<boolean>(true);
   autoResetRef.current = bank?.preferences.autoResetOnStudentChange ?? true;
 
+  const classroomStatusRef = useRef<ClassroomStatus>(classroomStatus);
+  classroomStatusRef.current = classroomStatus;
+
   const prevStudentKeyRef = useRef<string | null>(null);
+  const lastMatchedContextSigRef = useRef<string | null>(null);
   const hasLiveEventRef = useRef<boolean>(false);
   const bankSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const aiSaveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -221,27 +230,133 @@ export function App({
     return run;
   };
 
+  const hasBankLoaded = bank !== null;
+  const autoMatchEnabled = bank?.preferences.autoMatchContext ?? true;
+
+  useEffect(() => {
+    if (!hasBankLoaded || !classroomStatus.onClassroom || !autoMatchEnabled) {
+      return;
+    }
+    const { courseKey, pairKey } = buildContextKeys(
+      classroomStatus.courseTitle,
+      classroomStatus.assignmentTitle,
+    );
+    if (!courseKey && !pairKey) {
+      return;
+    }
+    const sig = `${courseKey ?? ''}||${pairKey ?? ''}`;
+    if (sig === lastMatchedContextSigRef.current) {
+      return;
+    }
+    lastMatchedContextSigRef.current = sig;
+
+    const currentBank = bankRef.current;
+    if (!currentBank) return;
+    const previewMatch = resolveContextMatch(
+      currentBank,
+      classroomStatus.courseTitle,
+      classroomStatus.assignmentTitle,
+    );
+    if (!previewMatch) return;
+    if (
+      previewMatch.subjectId === currentBank.preferences.lastSelectedSubjectId &&
+      previewMatch.assignmentId === currentBank.preferences.lastSelectedAssignmentId
+    ) {
+      return;
+    }
+
+    const targetCourse = classroomStatus.courseTitle;
+    const targetAssignment = classroomStatus.assignmentTitle;
+    void enqueueBankUpdate((current) => {
+      if ((current.preferences.autoMatchContext ?? true) === false) {
+        return current;
+      }
+      const match = resolveContextMatch(current, targetCourse, targetAssignment);
+      if (!match) {
+        return current;
+      }
+      if (
+        match.subjectId === current.preferences.lastSelectedSubjectId &&
+        match.assignmentId === current.preferences.lastSelectedAssignmentId
+      ) {
+        return current;
+      }
+      return {
+        ...current,
+        preferences: {
+          ...current.preferences,
+          lastSelectedSubjectId: match.subjectId,
+          lastSelectedAssignmentId: match.assignmentId,
+        },
+      };
+    }).catch(() => {});
+  }, [
+    hasBankLoaded,
+    autoMatchEnabled,
+    classroomStatus.onClassroom,
+    classroomStatus.courseTitle,
+    classroomStatus.assignmentTitle,
+  ]);
+
   const handleSelectSubject = (subjectId: string) => {
     if (!bankRef.current) return;
+    const status = classroomStatusRef.current;
+    const { courseKey, pairKey } = buildContextKeys(status.courseTitle, status.assignmentTitle);
+    const hasContext = status.onClassroom && Boolean(courseKey || pairKey);
+    if (hasContext) {
+      lastMatchedContextSigRef.current = `${courseKey ?? ''}||${pairKey ?? ''}`;
+    }
+
     void enqueueBankUpdate((current) => ({
       ...current,
       preferences: {
         ...current.preferences,
         lastSelectedSubjectId: subjectId,
         lastSelectedAssignmentId: undefined,
+        ...(hasContext
+          ? {
+              contextMappings: upsertContextMapping(
+                current.preferences.contextMappings,
+                status.courseTitle,
+                status.assignmentTitle,
+                { subjectId },
+              ),
+            }
+          : {}),
       },
     })).catch(() => {});
   };
 
   const handleSelectAssignment = (assignmentId: string | undefined) => {
     if (!bankRef.current) return;
-    void enqueueBankUpdate((current) => ({
-      ...current,
-      preferences: {
-        ...current.preferences,
-        lastSelectedAssignmentId: assignmentId,
-      },
-    })).catch(() => {});
+    const status = classroomStatusRef.current;
+    const { courseKey, pairKey } = buildContextKeys(status.courseTitle, status.assignmentTitle);
+    const hasContext = status.onClassroom && Boolean(courseKey || pairKey);
+    if (hasContext) {
+      lastMatchedContextSigRef.current = `${courseKey ?? ''}||${pairKey ?? ''}`;
+    }
+
+    void enqueueBankUpdate((current) => {
+      const activeSubjectId =
+        current.preferences.lastSelectedSubjectId ?? current.subjects[0]?.id;
+      return {
+        ...current,
+        preferences: {
+          ...current.preferences,
+          lastSelectedAssignmentId: assignmentId,
+          ...(hasContext && activeSubjectId
+            ? {
+                contextMappings: upsertContextMapping(
+                  current.preferences.contextMappings,
+                  status.courseTitle,
+                  status.assignmentTitle,
+                  { subjectId: activeSubjectId, assignmentId },
+                ),
+              }
+            : {}),
+        },
+      };
+    }).catch(() => {});
   };
 
   const handleToggleAiExpanded = (expanded: boolean) => {

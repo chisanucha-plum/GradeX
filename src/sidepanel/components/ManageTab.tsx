@@ -2033,6 +2033,15 @@ function GeneralBackupSection({
         <label className="switch-row">
           <input
             type="checkbox"
+            checked={bank.preferences.autoMatchContext ?? true}
+            onChange={(e) => updatePreferences({ autoMatchContext: e.target.checked })}
+          />
+          <span>สลับรายวิชาและใบงานอัตโนมัติตามหน้า Classroom</span>
+        </label>
+
+        <label className="switch-row">
+          <input
+            type="checkbox"
             checked={bank.preferences.autoDetectMaxScore}
             onChange={(e) => updatePreferences({ autoDetectMaxScore: e.target.checked })}
           />

@@ -1083,4 +1083,173 @@ describe('ManageTab & App integration', () => {
       expect(bank.preferences.separator).toBe('comma');
     });
   });
+
+  it('learns manual subject/assignment choice and auto-switches across parallel Classroom rooms without fighting manual overrides', async () => {
+    const user = userEvent.setup();
+    const seed = createSeedGradingBank();
+    const pythonId = seed.subjects[0].id;
+    const initialBank: GradingBankData = {
+      ...seed,
+      subjects: [
+        ...seed.subjects,
+        {
+          id: 'subj-prog',
+          name: 'การเขียนโปรแกรมคอมพิวเตอร์ 2',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+      assignments: [
+        ...seed.assignments,
+        {
+          id: 'asn-if',
+          subjectId: pythonId,
+          name: 'คำสั่ง if',
+          maxScore: 5,
+          scoringBase: 'max',
+          order: 1,
+        },
+        {
+          id: 'asn-loop',
+          subjectId: 'subj-prog',
+          name: 'งานลูป',
+          maxScore: 10,
+          scoringBase: 'max',
+          order: 0,
+        },
+      ],
+    };
+
+    const harness = makeTestHarness({
+      bank: initialBank,
+      initialStatus: {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 5,
+        studentKey: 'stu-m45-1',
+        courseTitle: 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+        assignmentTitle: 'งานในคาบเรียน คำสั่ง if',
+      },
+    });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    const subjectSelect = (await screen.findByLabelText('รายวิชา')) as HTMLSelectElement;
+    const assignmentSelect = screen.getByLabelText('ใบงาน') as HTMLSelectElement;
+
+    // Teacher manually picks Python พื้นฐาน + คำสั่ง if on ม.4/5 -> auto-learned
+    await user.selectOptions(subjectSelect, pythonId);
+    await user.selectOptions(assignmentSelect, 'asn-if');
+    await waitFor(() => {
+      expect(subjectSelect.value).toBe(pythonId);
+      expect(assignmentSelect.value).toBe('asn-if');
+    });
+
+    // Switch Classroom to ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 / งานลูป -> auto-matches by name
+    act(() => {
+      harness.emitStatus({
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 10,
+        studentKey: 'stu-m412-1',
+        courseTitle: 'ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569',
+        assignmentTitle: 'งานลูป',
+      });
+    });
+
+    await waitFor(() => {
+      expect(subjectSelect.value).toBe('subj-prog');
+      expect(assignmentSelect.value).toBe('asn-loop');
+    });
+
+    // Switch to parallel room ม.4/11 คอมพิวเตอร์ประยุกต์ 2 / งานในคาบเรียน คำสั่ง if -> auto-switches via remembered mapping
+    act(() => {
+      harness.emitStatus({
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 5,
+        studentKey: 'stu-m411-1',
+        courseTitle: 'ม.4/11 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+        assignmentTitle: 'งานในคาบเรียน คำสั่ง if',
+      });
+    });
+
+    await waitFor(() => {
+      expect(subjectSelect.value).toBe(pythonId);
+      expect(assignmentSelect.value).toBe('asn-if');
+    });
+  });
+
+  it('respects autoMatchContext toggle in ManageTab General settings', async () => {
+    const user = userEvent.setup();
+    const seed = createSeedGradingBank();
+    const pythonId = seed.subjects[0].id;
+    const initialBank: GradingBankData = {
+      ...seed,
+      subjects: [
+        ...seed.subjects,
+        {
+          id: 'subj-prog',
+          name: 'การเขียนโปรแกรมคอมพิวเตอร์ 2',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 1,
+        },
+      ],
+    };
+
+    const harness = makeTestHarness({ bank: initialBank });
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByLabelText('รายวิชา');
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+
+    const autoMatchCheckbox = screen.getByRole('checkbox', {
+      name: /สลับรายวิชาและใบงานอัตโนมัติตามหน้า Classroom/,
+    });
+    expect(autoMatchCheckbox).toBeChecked();
+    await user.click(autoMatchCheckbox);
+    expect(autoMatchCheckbox).not.toBeChecked();
+
+    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
+    const subjectSelect = screen.getByLabelText('รายวิชา') as HTMLSelectElement;
+    expect(subjectSelect.value).toBe(pythonId);
+
+    act(() => {
+      harness.emitStatus({
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 10,
+        studentKey: 'stu-m412-2',
+        courseTitle: 'ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569',
+        assignmentTitle: 'Lab 1',
+      });
+    });
+
+    // Wait a tick and verify subject did NOT switch
+    await Promise.resolve();
+    expect(subjectSelect.value).toBe(pythonId);
+  });
 });
