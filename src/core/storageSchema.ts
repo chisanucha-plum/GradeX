@@ -24,6 +24,8 @@ const COMMENT_FILL_MODES = new Set<CommentFillMode>(['append', 'replace']);
 
 const SEED_SUBJECT_ID = 'subj-python-basics';
 const SEED_ASSIGNMENT_ID = 'assign-python-string-loop';
+const MAX_CONTEXT_MAPPINGS = 100;
+const FORBIDDEN_MAPPING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -113,7 +115,14 @@ function clonePreferences(
   if (prefs.contextMappings !== undefined) {
     const cleaned: Record<string, ContextMapping> = {};
     for (const [key, entry] of Object.entries(prefs.contextMappings)) {
-      if (!key.trim() || !entry || typeof entry.subjectId !== 'string') continue;
+      if (
+        !key.trim() ||
+        FORBIDDEN_MAPPING_KEYS.has(key) ||
+        !entry ||
+        typeof entry.subjectId !== 'string'
+      ) {
+        continue;
+      }
       if (validSubjectIds && !validSubjectIds.has(entry.subjectId)) {
         continue;
       }
@@ -483,6 +492,7 @@ function validatePreferences(
     }
     validatedMappings = {};
     for (const [key, entry] of Object.entries(raw.contextMappings)) {
+      if (FORBIDDEN_MAPPING_KEYS.has(key)) continue;
       if (!isPlainObject(entry) || !isNonEmptyString(entry.subjectId)) {
         return { ok: false, error: `รายการ contextMappings "${key}" ไม่ถูกต้อง` };
       }
@@ -719,12 +729,55 @@ export function mergeGradingBank(
     commentSignatures.add(sig);
   }
 
+  let mergedPreferences = base.preferences;
+  if (base.preferences.contextMappings !== undefined || incoming.preferences.contextMappings !== undefined) {
+    const mergedMappings: Record<string, ContextMapping> = {
+      ...(base.preferences.contextMappings ?? {}),
+    };
+    let count = Object.keys(mergedMappings).length;
+    for (const [key, entry] of Object.entries(incoming.preferences.contextMappings ?? {})) {
+      if (count >= MAX_CONTEXT_MAPPINGS) {
+        break;
+      }
+      if (
+        !key.trim() ||
+        FORBIDDEN_MAPPING_KEYS.has(key) ||
+        Object.prototype.hasOwnProperty.call(mergedMappings, key) ||
+        !entry ||
+        typeof entry.subjectId !== 'string'
+      ) {
+        continue;
+      }
+      const resolvedSubjectId = subjectIdRemap.get(entry.subjectId) ?? entry.subjectId;
+      if (!subjectIds.has(resolvedSubjectId)) {
+        continue;
+      }
+      let resolvedAssignmentId: string | undefined;
+      if (entry.assignmentId !== undefined) {
+        const candidateAsnId = assignmentIdRemap.get(entry.assignmentId) ?? entry.assignmentId;
+        const targetAssignment = assignmentMap.get(candidateAsnId);
+        if (targetAssignment && targetAssignment.subjectId === resolvedSubjectId) {
+          resolvedAssignmentId = candidateAsnId;
+        }
+      }
+      mergedMappings[key] = {
+        subjectId: resolvedSubjectId,
+        ...(resolvedAssignmentId !== undefined ? { assignmentId: resolvedAssignmentId } : {}),
+      };
+      count += 1;
+    }
+    mergedPreferences = {
+      ...base.preferences,
+      contextMappings: mergedMappings,
+    };
+  }
+
   return {
     schemaVersion: SCHEMA_VERSION,
     subjects,
     assignments,
     comments,
-    preferences: clonePreferences(base.preferences, subjectIds, assignmentMap),
+    preferences: clonePreferences(mergedPreferences, subjectIds, assignmentMap),
   };
 }
 

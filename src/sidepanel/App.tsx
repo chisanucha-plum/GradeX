@@ -337,12 +337,21 @@ export function App({
     }
 
     void enqueueBankUpdate((current) => {
-      const activeSubjectId =
-        current.preferences.lastSelectedSubjectId ?? current.subjects[0]?.id;
+      const assignedSubjectId = assignmentId
+        ? current.assignments.find((a) => a.id === assignmentId)?.subjectId
+        : undefined;
+      const validLastSubjectId =
+        current.preferences.lastSelectedSubjectId &&
+        current.subjects.some((s) => s.id === current.preferences.lastSelectedSubjectId)
+          ? current.preferences.lastSelectedSubjectId
+          : undefined;
+      const firstOrderedSubjectId = [...current.subjects].sort((a, b) => a.order - b.order)[0]?.id;
+      const activeSubjectId = assignedSubjectId ?? validLastSubjectId ?? firstOrderedSubjectId;
       return {
         ...current,
         preferences: {
           ...current.preferences,
+          ...(activeSubjectId ? { lastSelectedSubjectId: activeSubjectId } : {}),
           lastSelectedAssignmentId: assignmentId,
           ...(hasContext && activeSubjectId
             ? {

@@ -713,14 +713,19 @@ export function detectClassroomContext(
       (a) => isElementDisplayed(a) && a.closest('nav, [role="navigation"]') === null,
     );
 
+    const stripQueryAndHash = (rawHref: string): string => rawHref.split(/[?#]/)[0];
+
     const courseLinks = links.filter((a) => {
-      const linkHref = a.getAttribute('href') ?? '';
-      return /\/c\/[^/]+\/?$/.test(linkHref) && !/\/a\//.test(linkHref);
+      const linkPath = stripQueryAndHash(a.getAttribute('href') ?? '');
+      return /\/c\/[^/]+\/?$/.test(linkPath) && !/\/a\//.test(linkPath);
     });
 
     const matchedCourseLink =
       (courseId
-        ? courseLinks.find((a) => (a.getAttribute('href') ?? '').includes(`/c/${courseId}`))
+        ? courseLinks.find((a) => {
+            const linkPath = stripQueryAndHash(a.getAttribute('href') ?? '');
+            return linkPath.endsWith(`/c/${courseId}`) || linkPath.endsWith(`/c/${courseId}/`);
+          })
         : undefined) ?? courseLinks[0];
 
     if (matchedCourseLink) {
@@ -730,10 +735,18 @@ export function detectClassroomContext(
       }
     }
 
-    const assignmentLinks = links.filter((a) => /\/a\/[^/]+/.test(a.getAttribute('href') ?? ''));
+    const assignmentLinks = links.filter((a) => {
+      const linkPath = stripQueryAndHash(a.getAttribute('href') ?? '');
+      return /\/a\/[^/]+/.test(linkPath);
+    });
     const matchedAssignmentLink =
       (assignmentId
-        ? assignmentLinks.find((a) => (a.getAttribute('href') ?? '').includes(`/a/${assignmentId}`))
+        ? assignmentLinks.find((a) => {
+            const linkPath = stripQueryAndHash(a.getAttribute('href') ?? '');
+            return (
+              linkPath.includes(`/a/${assignmentId}/`) || linkPath.endsWith(`/a/${assignmentId}`)
+            );
+          })
         : undefined) ?? assignmentLinks[0];
 
     if (matchedAssignmentLink) {
@@ -746,6 +759,8 @@ export function detectClassroomContext(
 
   const cleanedTitle = cleanDocumentTitle(doc.title ?? '');
   if (cleanedTitle && !/^(google\s+)?classroom$/i.test(cleanedTitle)) {
+    const isAssignmentOrSubmissionPage =
+      assignmentId !== null || /\/(submissions|g\/tg)\b/i.test(url.pathname);
     if (courseTitle) {
       const lowerTitle = cleanedTitle.toLowerCase();
       const lowerCourse = courseTitle.toLowerCase();
@@ -761,7 +776,9 @@ export function detectClassroomContext(
       } else if (lowerTitle !== lowerCourse && !assignmentTitle) {
         assignmentTitle = cleanedTitle;
       }
-    } else if (!assignmentTitle) {
+    } else if (!isAssignmentOrSubmissionPage && courseId) {
+      courseTitle = cleanedTitle;
+    } else if (isAssignmentOrSubmissionPage && !assignmentTitle) {
       assignmentTitle = cleanedTitle;
     }
   }

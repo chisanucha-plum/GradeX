@@ -1252,4 +1252,74 @@ describe('ManageTab & App integration', () => {
     await Promise.resolve();
     expect(subjectSelect.value).toBe(pythonId);
   });
+
+  it('records the order-first active subject when selecting an assignment with unset lastSelectedSubjectId after reordering', async () => {
+    const user = userEvent.setup();
+    const seed = createSeedGradingBank();
+    const pythonId = seed.subjects[0].id;
+    // Array index 0 has order: 1, array index 1 has order: 0 -> GradeTab displays 'subj-first' as active subject
+    const initialBank: GradingBankData = {
+      ...seed,
+      subjects: [
+        { ...seed.subjects[0], order: 1 },
+        {
+          id: 'subj-first',
+          name: 'วิชาแรกตามลำดับ',
+          defaultMaxScore: 10,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        ...seed.assignments,
+        {
+          id: 'asn-first-1',
+          subjectId: 'subj-first',
+          name: 'Lab แรก',
+          order: 0,
+        },
+      ],
+      preferences: {
+        ...seed.preferences,
+        lastSelectedSubjectId: undefined,
+        lastSelectedAssignmentId: undefined,
+      },
+    };
+
+    const harness = makeTestHarness({
+      bank: initialBank,
+      initialStatus: {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 10,
+        studentKey: 'stu-order-1',
+        courseTitle: 'ม.4/1 คอมพิวเตอร์พิเศษ - 2/2569',
+        assignmentTitle: 'งานทดสอบลำดับ',
+      },
+    });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    const assignmentSelect = (await screen.findByLabelText('ใบงาน')) as HTMLSelectElement;
+    await user.selectOptions(assignmentSelect, 'asn-first-1');
+
+    await waitFor(() => {
+      const saved = harness.store.gradingBank as GradingBankData;
+      const mapped = saved.preferences.contextMappings?.['pair:คอมพิวเตอร์พิเศษ::งานทดสอบลำดับ'];
+      expect(mapped).toEqual({
+        subjectId: 'subj-first',
+        assignmentId: 'asn-first-1',
+      });
+      expect(mapped?.subjectId).not.toBe(pythonId);
+    });
+  });
 });

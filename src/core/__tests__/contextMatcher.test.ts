@@ -163,4 +163,53 @@ describe('upsertContextMapping & resolveContextMatch', () => {
     }
     expect(Object.keys(many).length).toBeLessThanOrEqual(100);
   });
+
+  it('does not let subject-only upsertContextMapping or assignment-less pairKey block assignment name matching', () => {
+    const base = makeMultiSubjectBank();
+    const pythonId = base.subjects[0].id;
+
+    // Teacher selects subject first (no assignment yet) on a Classroom assignment page
+    const afterSubjectPick = upsertContextMapping(
+      undefined,
+      'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+      'งานในคาบเรียน คำสั่ง if',
+      { subjectId: pythonId },
+    );
+
+    const bank: GradingBankData = {
+      ...base,
+      preferences: { ...base.preferences, contextMappings: afterSubjectPick },
+    };
+
+    // Returning to that assignment (or parallel room) must still match 'asn-if' by name
+    expect(
+      resolveContextMatch(bank, 'ม.4/6 คอมพิวเตอร์ประยุกต์ 2 - 2/2569', 'งานในคาบเรียน คำสั่ง if'),
+    ).toEqual({
+      subjectId: pythonId,
+      assignmentId: 'asn-if',
+      source: 'remembered',
+    });
+
+    // Even if a pre-existing pairKey lost its assignmentId, resolveContextMatch still name-matches assignment
+    const bankWithPrunedPair: GradingBankData = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        contextMappings: {
+          'pair:คอมพิวเตอร์ประยุกต์ 2::งานในคาบเรียน คำสั่ง if': { subjectId: pythonId },
+        },
+      },
+    };
+    expect(
+      resolveContextMatch(
+        bankWithPrunedPair,
+        'ม.4/6 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+        'งานในคาบเรียน คำสั่ง if',
+      ),
+    ).toEqual({
+      subjectId: pythonId,
+      assignmentId: 'asn-if',
+      source: 'remembered',
+    });
+  });
 });

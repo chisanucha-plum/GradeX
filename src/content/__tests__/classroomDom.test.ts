@@ -907,4 +907,32 @@ describe('Classroom course & assignment context detection', () => {
     expect(status.courseTitle).toBeNull();
     expect(status.assignmentTitle).toBeNull();
   });
+
+  it('handles query-parameterized course links (?authuser=0) and does not put course title into assignmentTitle on course-only pages', () => {
+    const docWithQuery = createDoc(`
+      <header>
+        <a href="/u/0/c/MTIz?authuser=0&hl=th">ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569</a>
+      </header>
+    `);
+    docWithQuery.title = 'งานในคาบเรียน คำสั่ง if - ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569 - Google Classroom';
+    expect(
+      detectClassroomContext(
+        docWithQuery,
+        'https://classroom.google.com/u/0/c/MTIz/a/NDU2/submissions/s1?authuser=0',
+      ),
+    ).toEqual({
+      courseTitle: 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+      assignmentTitle: 'งานในคาบเรียน คำสั่ง if',
+    });
+
+    // Course stream page (/c/MTIz with no header link yet): title belongs to courseTitle, NOT assignmentTitle
+    const courseStreamDoc = createDoc('<div>Stream</div>');
+    courseStreamDoc.title = 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569 - Google Classroom';
+    expect(
+      detectClassroomContext(courseStreamDoc, 'https://classroom.google.com/c/MTIz'),
+    ).toEqual({
+      courseTitle: 'ม.4/5 คอมพิวเตอร์ประยุกต์ 2 - 2/2569',
+      assignmentTitle: null,
+    });
+  });
 });

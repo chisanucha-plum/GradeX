@@ -124,7 +124,16 @@ export function resolveContextMatch(
   if (pairKey) {
     const exact = validateMappedSelection(mappings[pairKey], subjectMap, assignmentMap);
     if (exact) {
-      return { ...exact, source: 'remembered' };
+      if (exact.assignmentId !== undefined) {
+        return { ...exact, source: 'remembered' };
+      }
+      const subjectAssignments = bank.assignments.filter((a) => a.subjectId === exact.subjectId);
+      const matchedAsn = findBestNameMatch(subjectAssignments, normalizedAssignment);
+      return {
+        subjectId: exact.subjectId,
+        ...(matchedAsn ? { assignmentId: matchedAsn.id } : {}),
+        source: 'remembered',
+      };
     }
   }
 
@@ -177,11 +186,15 @@ export function upsertContextMapping(
     next[courseKey] = { subjectId: selection.subjectId };
   }
   if (pairKey) {
-    delete next[pairKey];
-    next[pairKey] = {
-      subjectId: selection.subjectId,
-      ...(selection.assignmentId !== undefined ? { assignmentId: selection.assignmentId } : {}),
-    };
+    if (selection.assignmentId !== undefined) {
+      delete next[pairKey];
+      next[pairKey] = {
+        subjectId: selection.subjectId,
+        assignmentId: selection.assignmentId,
+      };
+    } else {
+      delete next[pairKey];
+    }
   }
 
   const keys = Object.keys(next);

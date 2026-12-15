@@ -694,6 +694,58 @@ describe('mergeGradingBank', () => {
     });
     expect(bad.ok).toBe(false);
   });
+
+  it('mergeGradingBank merges and remaps incoming contextMappings while keeping existing keys', () => {
+    const existing = createSeedGradingBank();
+    const existingSubjId = existing.subjects[0].id;
+    existing.preferences.contextMappings = {
+      'course:shared': { subjectId: existingSubjId },
+    };
+
+    const incoming: GradingBankData = {
+      schemaVersion: 1,
+      subjects: [
+        {
+          id: existingSubjId, // collides with existing ID but DIFFERENT name -> remapped to unique ID
+          name: 'Database 101',
+          defaultMaxScore: 20,
+          defaultScoringBase: 'max',
+          order: 0,
+        },
+      ],
+      assignments: [
+        {
+          id: 'asn-sql-1',
+          subjectId: existingSubjId,
+          name: 'SQL Join',
+          order: 0,
+        },
+      ],
+      comments: [],
+      preferences: {
+        ...existing.preferences,
+        contextMappings: {
+          'course:shared': { subjectId: existingSubjId }, // existing wins
+          'pair:database 101::sql join': {
+            subjectId: existingSubjId,
+            assignmentId: 'asn-sql-1',
+          },
+        },
+      },
+    };
+
+    const merged = mergeGradingBank(existing, incoming);
+    const dbSubject = merged.subjects.find((s) => s.name === 'Database 101')!;
+    const sqlAsn = merged.assignments.find((a) => a.name === 'SQL Join')!;
+
+    expect(merged.preferences.contextMappings?.['course:shared']).toEqual({
+      subjectId: existingSubjId,
+    });
+    expect(merged.preferences.contextMappings?.['pair:database 101::sql join']).toEqual({
+      subjectId: dbSubject.id,
+      assignmentId: sqlAsn.id,
+    });
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {
