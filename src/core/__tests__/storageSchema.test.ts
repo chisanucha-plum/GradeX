@@ -644,6 +644,56 @@ describe('mergeGradingBank', () => {
     });
     expect(invalid.ok).toBe(false);
   });
+
+  it('validates autoMatchContext & contextMappings and prunes stale mappings on cascade deletes', () => {
+    const base = createSeedGradingBank();
+    const subjId = base.subjects[0].id;
+    const asnId = base.assignments[0].id;
+    const withMappings: GradingBankData = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        autoMatchContext: true,
+        contextMappings: {
+          'course:คอมพิวเตอร์ประยุกต์ 2': { subjectId: subjId },
+          'pair:คอมพิวเตอร์ประยุกต์ 2::lab 1': {
+            subjectId: subjId,
+            assignmentId: asnId,
+          },
+        },
+      },
+    };
+
+    const valid = validateGradingBank(withMappings);
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.data.preferences.autoMatchContext).toBe(true);
+      expect(valid.data.preferences.contextMappings?.['pair:คอมพิวเตอร์ประยุกต์ 2::lab 1']).toEqual({
+        subjectId: subjId,
+        assignmentId: asnId,
+      });
+    }
+
+    // Assignment cascade delete strips assignmentId from mapping while keeping subjectId
+    const afterAsnDelete = deleteAssignmentCascade(withMappings, asnId);
+    expect(afterAsnDelete.preferences.contextMappings?.['pair:คอมพิวเตอร์ประยุกต์ 2::lab 1']).toEqual({
+      subjectId: subjId,
+    });
+
+    // Subject cascade delete removes mappings pointing to deleted subject
+    const afterSubjDelete = deleteSubjectCascade(withMappings, subjId);
+    expect(afterSubjDelete.preferences.contextMappings).toEqual({});
+
+    // Rejects malformed contextMappings entry
+    const bad = validateGradingBank({
+      ...base,
+      preferences: {
+        ...base.preferences,
+        contextMappings: { 'course:x': { subjectId: 123 } },
+      },
+    });
+    expect(bad.ok).toBe(false);
+  });
 });
 
 describe('deleteSubjectCascade & deleteAssignmentCascade', () => {

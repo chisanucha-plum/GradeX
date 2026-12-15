@@ -45,6 +45,11 @@ export interface Assignment {
   order: number;
 }
 
+export interface ContextMapping {
+  subjectId: string;
+  assignmentId?: string;
+}
+
 export interface AppPreferences {
   separator: CommentSeparator;
   commentFillMode: CommentFillMode;
@@ -57,6 +62,8 @@ export interface AppPreferences {
   autoPostComment?: boolean;
   autoLatePenaltyEnabled?: boolean;
   latePenaltyPoints?: number;
+  autoMatchContext?: boolean;
+  contextMappings?: Record<string, ContextMapping>;
 }
 
 export interface GradingBankData {
@@ -107,6 +114,8 @@ export interface ClassroomStatus {
   canFillComment: boolean;
   detectedMaxScore: number | null;
   studentKey: string | null;
+  courseTitle?: string | null;
+  assignmentTitle?: string | null;
   isLateSubmission?: boolean;
   needsRefresh?: boolean;
 }

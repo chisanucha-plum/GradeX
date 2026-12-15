@@ -9,6 +9,7 @@ import {
   type CommentItem,
   type CommentScope,
   type CommentSeparator,
+  type ContextMapping,
   type GradingBankData,
   type ScoreMode,
   type ScoringBase,
@@ -108,6 +109,29 @@ function clonePreferences(
     }
   }
 
+  let contextMappings: Record<string, ContextMapping> | undefined;
+  if (prefs.contextMappings !== undefined) {
+    const cleaned: Record<string, ContextMapping> = {};
+    for (const [key, entry] of Object.entries(prefs.contextMappings)) {
+      if (!key.trim() || !entry || typeof entry.subjectId !== 'string') continue;
+      if (validSubjectIds && !validSubjectIds.has(entry.subjectId)) {
+        continue;
+      }
+      let assignmentId = entry.assignmentId;
+      if (validAssignmentMap && assignmentId !== undefined) {
+        const asn = validAssignmentMap.get(assignmentId);
+        if (!asn || asn.subjectId !== entry.subjectId) {
+          assignmentId = undefined;
+        }
+      }
+      cleaned[key] = {
+        subjectId: entry.subjectId,
+        ...(assignmentId !== undefined ? { assignmentId } : {}),
+      };
+    }
+    contextMappings = cleaned;
+  }
+
   return {
     separator: prefs.separator,
     commentFillMode: prefs.commentFillMode,
@@ -122,6 +146,8 @@ function clonePreferences(
       ? { autoLatePenaltyEnabled: prefs.autoLatePenaltyEnabled }
       : {}),
     ...(prefs.latePenaltyPoints !== undefined ? { latePenaltyPoints: prefs.latePenaltyPoints } : {}),
+    ...(prefs.autoMatchContext !== undefined ? { autoMatchContext: prefs.autoMatchContext } : {}),
+    ...(contextMappings !== undefined ? { contextMappings } : {}),
   };
 }
 
@@ -446,6 +472,29 @@ function validatePreferences(
   if (raw.latePenaltyPoints !== undefined && !isNonNegativeNumber(raw.latePenaltyPoints)) {
     return { ok: false, error: 'คะแนนที่หักเมื่อส่งช้าต้องเป็นตัวเลขที่ไม่ติดลบ' };
   }
+  if (raw.autoMatchContext !== undefined && typeof raw.autoMatchContext !== 'boolean') {
+    return { ok: false, error: 'autoMatchContext ต้องเป็น boolean' };
+  }
+
+  let validatedMappings: Record<string, ContextMapping> | undefined;
+  if (raw.contextMappings !== undefined) {
+    if (!isPlainObject(raw.contextMappings)) {
+      return { ok: false, error: 'contextMappings ต้องเป็นอ็อบเจกต์' };
+    }
+    validatedMappings = {};
+    for (const [key, entry] of Object.entries(raw.contextMappings)) {
+      if (!isPlainObject(entry) || !isNonEmptyString(entry.subjectId)) {
+        return { ok: false, error: `รายการ contextMappings "${key}" ไม่ถูกต้อง` };
+      }
+      if (entry.assignmentId !== undefined && !isNonEmptyString(entry.assignmentId)) {
+        return { ok: false, error: `assignmentId ใน contextMappings "${key}" ไม่ถูกต้อง` };
+      }
+      validatedMappings[key] = {
+        subjectId: entry.subjectId,
+        ...(entry.assignmentId !== undefined ? { assignmentId: entry.assignmentId } : {}),
+      };
+    }
+  }
 
   const prefs: AppPreferences = {
     separator: raw.separator as CommentSeparator,
@@ -463,6 +512,8 @@ function validatePreferences(
       ? { autoLatePenaltyEnabled: raw.autoLatePenaltyEnabled }
       : {}),
     ...(raw.latePenaltyPoints !== undefined ? { latePenaltyPoints: raw.latePenaltyPoints } : {}),
+    ...(raw.autoMatchContext !== undefined ? { autoMatchContext: raw.autoMatchContext } : {}),
+    ...(validatedMappings !== undefined ? { contextMappings: validatedMappings } : {}),
   };
 
   return {
