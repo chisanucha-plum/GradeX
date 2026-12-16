@@ -1108,7 +1108,7 @@ const ATTACHMENT_CARD_EXCLUSIONS = [
 function findGradingSidebarRoot(doc: Document, gradeInput: HTMLInputElement): Element {
   let root: Element = gradeInput.parentElement ?? gradeInput;
   let cur: Element | null = root.parentElement;
-  for (let depth = 0; depth < 6 && cur && cur !== doc.body && cur !== doc.documentElement; depth += 1) {
+  for (let depth = 0; depth < 16 && cur && cur !== doc.body && cur !== doc.documentElement; depth += 1) {
     if (cur.querySelector('main, header, [role="banner"], nav, [role="navigation"], iframe')) {
       break;
     }
@@ -1119,10 +1119,20 @@ function findGradingSidebarRoot(doc: Document, gradeInput: HTMLInputElement): El
 }
 
 /**
- * Finds the sibling attachment cards listed above the Grade box in Classroom's right sidebar.
- * Returns empty array if fewer than 2 cards exist (single-file pages need zero clicks).
+ * Finds the sibling attachment cards listed in Classroom's right grading sidebar.
+ * Prefers Classroom's explicit `[data-attachment-id]` items, falling back to sibling cards above Grade.
  */
 export function findClassroomAttachmentCards(doc: Document): HTMLElement[] {
+  const explicit = Array.from(doc.querySelectorAll('[data-attachment-id]')).filter(
+    (el): el is HTMLElement =>
+      !isExcludedAttachmentElement(el) &&
+      el.closest('header, [role="banner"]') === null &&
+      !el.querySelector('input, textarea, [contenteditable]'),
+  );
+  if (explicit.length >= 2) {
+    return explicit;
+  }
+
   const gradeInput = findGradeInput(doc);
   if (!gradeInput) return [];
 
@@ -1169,14 +1179,21 @@ function isCardSelected(el: HTMLElement): boolean {
   );
 }
 
-// shortcut: caps at 10 files and 1.2s per preview switch; raise if students submit >10 files or on very slow networks.
+function activateAttachmentCard(card: HTMLElement): void {
+  const ViewMouseEvent = card.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
+  card.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  card.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
+  card.click();
+}
+
+// shortcut: caps at 10 files and 2.5s per preview switch; raise if students submit >10 files or on very slow networks.
 export async function collectClassroomFileRefs(
   doc: Document,
   href: string,
   options: { maxCount?: number; perCardTimeoutMs?: number; pollIntervalMs?: number } = {},
 ): Promise<ClassroomFileRef[]> {
   const maxCount = options.maxCount ?? 10;
-  const perCardTimeoutMs = options.perCardTimeoutMs ?? 1200;
+  const perCardTimeoutMs = options.perCardTimeoutMs ?? 2500;
   const pollIntervalMs = options.pollIntervalMs ?? 50;
 
   const initial = extractClassroomFileRefs(doc, href, maxCount);
@@ -1217,7 +1234,7 @@ export async function collectClassroomFileRefs(
     if (i === initialIndex && hadInitialRef) continue;
     const card = cards[i];
     const cardName = extractElementFileName(card);
-    card.click();
+    activateAttachmentCard(card);
 
     const deadline = Date.now() + perCardTimeoutMs;
     while (Date.now() <= deadline) {
@@ -1233,7 +1250,7 @@ export async function collectClassroomFileRefs(
   }
 
   if (initialCard && !isCardSelected(initialCard)) {
-    initialCard.click();
+    activateAttachmentCard(initialCard);
   }
 
   return order.map((id) => collected.get(id)!);

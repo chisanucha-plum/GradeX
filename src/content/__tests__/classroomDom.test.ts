@@ -1338,4 +1338,54 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     expect(forbiddenSpy).not.toHaveBeenCalled();
     expect(doc.getElementById('f0')!.getAttribute('aria-selected')).toBe('true');
   });
+
+  it('finds real Google Classroom Material 3 <li role="option" data-attachment-id> items regardless of Grade input nesting depth', async () => {
+    const driveIds = [
+      '1RealClassroomImgOneDriveIdAAA11',
+      '1RealClassroomImgTwoDriveIdBBB22',
+      '1RealClassroomOutputDriveIdCCC33',
+    ];
+    const doc = createDoc(`
+      <main>
+        <iframe id="pv" src="https://drive.google.com/file/d/${driveIds[0]}/preview"></iframe>
+      </main>
+      <div class="right-panel">
+        <ul role="listbox">
+          <li tabindex="0" role="option" aria-selected="true" data-attachment-id="57275274899" data-attachment-type="1">
+            <span><span>กลางภา1.PNG</span></span>
+          </li>
+          <li tabindex="-1" role="option" aria-selected="false" data-attachment-id="57275274900" data-attachment-type="1">
+            <span><span>กลางภา2.PNG</span></span>
+          </li>
+          <li tabindex="-1" role="option" aria-selected="false" data-attachment-id="57275274901" data-attachment-type="1">
+            <span><span>กลางภา3.PNG</span></span>
+          </li>
+        </ul>
+        <div><div><div><div><div><div><div><div>
+          <input aria-label="Enter grade" /><span>/10</span>
+        </div></div></div></div></div></div></div></div>
+      </div>
+    `);
+
+    const pv = doc.getElementById('pv') as HTMLIFrameElement;
+    const items = Array.from(doc.querySelectorAll('li[data-attachment-id]')) as HTMLElement[];
+    items.forEach((item, idx) => {
+      item.addEventListener('click', () => {
+        items.forEach((el, i) => el.setAttribute('aria-selected', String(i === idx)));
+        pv.setAttribute('src', `https://drive.google.com/file/d/${driveIds[idx]}/preview`);
+      });
+    });
+
+    expect(findClassroomAttachmentCards(doc)).toHaveLength(3);
+    const refs = await collectClassroomFileRefs(
+      doc,
+      'https://classroom.google.com/u/0/g/tg/C1/A2/s1',
+      { perCardTimeoutMs: 200, pollIntervalMs: 5 },
+    );
+    expect(refs).toEqual([
+      { driveId: driveIds[0], kind: 'drive', name: 'กลางภา1.PNG', authuser: '0' },
+      { driveId: driveIds[1], kind: 'drive', name: 'กลางภา2.PNG', authuser: '0' },
+      { driveId: driveIds[2], kind: 'drive', name: 'กลางภา3.PNG', authuser: '0' },
+    ]);
+  });
 });
