@@ -987,6 +987,19 @@ describe('Next student navigation & autoNextStudent', () => {
       <main><button aria-label="Next file">Next</button></main>
     `);
     expect(findNextStudentButton(unsafeDoc)).toBeNull();
+
+    // Next student button inside <nav role="navigation"> (Material 3 Grader top bar)
+    const navBarDoc = createDoc(`
+      <header>
+        <nav role="navigation" aria-label="Student navigation">
+          <button aria-haspopup="listbox">Atipat Aissara</button>
+          <button id="nav-prev" aria-label="Previous student">&lt;</button>
+          <button id="nav-next" aria-label="Next student">&gt;</button>
+        </nav>
+        <button id="nav-ret">Return</button>
+      </header>
+    `);
+    expect(findNextStudentButton(navBarDoc)?.id).toBe('nav-next');
   });
 
   it('posts comment then clicks Next student when autoPostComment=true and autoNextStudent=true (never clicks Return)', async () => {

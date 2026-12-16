@@ -268,6 +268,9 @@ export async function fillAndOptionallyPostClassroomFields(
 
   const nextBtn = findNextStudentButton(doc);
   if (nextBtn && isButtonEnabled(nextBtn)) {
+    const ViewMouseEvent = nextBtn.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
+    nextBtn.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    nextBtn.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
     nextBtn.click();
     return {
       ...currentResult,

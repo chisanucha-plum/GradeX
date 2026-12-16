@@ -451,7 +451,7 @@ export function findNextStudentButton(doc: Document): HTMLElement | null {
   const allButtons = Array.from(root.querySelectorAll('button, [role="button"]')).filter(
     (el) =>
       isElementDisplayed(el) &&
-      el.closest('nav, [role="navigation"], [role="listbox"], [role="menu"]') === null,
+      el.closest('[role="listbox"], [role="menu"]') === null,
   );
 
   for (const btn of allButtons) {
@@ -471,7 +471,7 @@ export function findNextStudentButton(doc: Document): HTMLElement | null {
 
   const headerBoundary = studentControl.closest('header, [role="banner"]');
   let container: Element | null = studentControl.parentElement;
-  for (let depth = 0; depth < 3 && container && container !== doc.body && container !== doc.documentElement; depth++) {
+  for (let depth = 0; depth < 6 && container && container !== doc.body && container !== doc.documentElement; depth++) {
     const followingButtons = Array.from(container.querySelectorAll('button, [role="button"]')).filter(
       (btn) => {
         if (btn === studentControl || studentControl.contains(btn)) return false;
@@ -491,8 +491,10 @@ export function findNextStudentButton(doc: Document): HTMLElement | null {
       return (
         aria === 'next' ||
         aria === 'ถัดไป' ||
+        aria.includes('next student') ||
         tooltip === 'next' ||
         tooltip === 'ถัดไป' ||
+        tooltip.includes('next student') ||
         NEXT_ICON_REGEX.test(text)
       );
     });
