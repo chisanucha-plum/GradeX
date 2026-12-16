@@ -88,18 +88,6 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(chunks.join(''));
 }
 
-async function readFileText(file: File): Promise<string> {
-  if (typeof file.text === 'function') {
-    return file.text();
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error(`ไม่สามารถอ่านไฟล์ "${file.name}" ได้`));
-    reader.readAsText(file, 'utf-8');
-  });
-}
-
 async function readFileBytes(file: File): Promise<Uint8Array> {
   if (typeof file.arrayBuffer === 'function') {
     return new Uint8Array(await file.arrayBuffer());
@@ -112,10 +100,6 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
   });
 }
 
-/**
- * Classifies a file by its filename extension and MIME type into `'image'`,
- * `'document'` (PDF), `'text'` (source code / plain text), or `null` if unsupported.
- */
 export function classifyFileKind(name: string, mimeType: string): AttachmentKind | null {
   const rawMime = normalizeMime(mimeType);
   const mime = rawMime === 'application/octet-stream' ? '' : rawMime;
@@ -137,108 +121,74 @@ export function classifyFileKind(name: string, mimeType: string): AttachmentKind
   return null;
 }
 
-/**
- * Converts raw downloaded bytes into a validated `EvaluationAttachment` using `ATTACHMENT_LIMITS`.
- */
+function assertValidAttachmentMeta(
+  name: string,
+  rawMimeType: string,
+  sizeBytes: number,
+  existingCount: number,
+): { kind: AttachmentKind; mimeType: string } {
+  assertAttachmentCountAvailable(existingCount);
+  const kind = classifyFileKind(name, rawMimeType);
+  if (kind === null) {
+    throw new Error(
+      `ไม่รองรับไฟล์ประเภทนี้ (${name}) — รองรับเฉพาะรูปภาพ PNG/JPEG/WEBP, PDF และไฟล์โค้ด/ข้อความ`,
+    );
+  }
+  const maxBytes =
+    kind === 'text' ? ATTACHMENT_LIMITS.MAX_TEXT_BYTES : ATTACHMENT_LIMITS.MAX_BINARY_BYTES;
+  if (sizeBytes > maxBytes) {
+    throw new Error(
+      kind === 'text'
+        ? `ไฟล์ข้อความ "${name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 200 KB)`
+        : `ไฟล์ "${name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 4 MB)`,
+    );
+  }
+  return { kind, mimeType: resolveMimeType(name, rawMimeType, kind) };
+}
+
 export function bytesToAttachment(input: {
   name: string;
   mimeType: string;
   bytes: Uint8Array;
   existingCount: number;
 }): EvaluationAttachment {
-  assertAttachmentCountAvailable(input.existingCount);
-
-  const kind = classifyFileKind(input.name, input.mimeType);
-  if (kind === null) {
-    throw new Error(
-      `ไม่รองรับไฟล์ประเภทนี้ (${input.name}) — รองรับเฉพาะรูปภาพ PNG/JPEG/WEBP, PDF และไฟล์โค้ด/ข้อความ`,
-    );
-  }
-
-  const mimeType = resolveMimeType(input.name, input.mimeType, kind);
   const sizeBytes = input.bytes.byteLength;
-
-  if (kind === 'text') {
-    if (sizeBytes > ATTACHMENT_LIMITS.MAX_TEXT_BYTES) {
-      throw new Error(`ไฟล์ข้อความ "${input.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 200 KB)`);
-    }
-    const textContent = new TextDecoder('utf-8').decode(input.bytes);
-    return {
-      id: generateAttachmentId(),
-      name: input.name,
-      kind: 'text',
-      mimeType,
-      sizeBytes,
-      textContent,
-    };
-  }
-
-  if (sizeBytes > ATTACHMENT_LIMITS.MAX_BINARY_BYTES) {
-    throw new Error(`ไฟล์ "${input.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 4 MB)`);
-  }
-
-  return {
-    id: generateAttachmentId(),
-    name: input.name,
-    kind,
-    mimeType,
+  const { kind, mimeType } = assertValidAttachmentMeta(
+    input.name,
+    input.mimeType,
     sizeBytes,
-    base64Data: bytesToBase64(input.bytes),
-  };
+    input.existingCount,
+  );
+
+  return kind === 'text'
+    ? {
+        id: generateAttachmentId(),
+        name: input.name,
+        kind: 'text',
+        mimeType,
+        sizeBytes,
+        textContent: new TextDecoder('utf-8').decode(input.bytes),
+      }
+    : {
+        id: generateAttachmentId(),
+        name: input.name,
+        kind,
+        mimeType,
+        sizeBytes,
+        base64Data: bytesToBase64(input.bytes),
+      };
 }
 
-/**
- * Validates file type, attachment count, and byte limits, then reads the `File`
- * into a normalized `EvaluationAttachment`.
- */
 export async function readFileToAttachment(
   file: File,
   existingCount: number,
 ): Promise<EvaluationAttachment> {
-  assertAttachmentCountAvailable(existingCount);
-
-  const kind = classifyFileKind(file.name, file.type);
-  if (kind === null) {
-    throw new Error(
-      `ไม่รองรับไฟล์ประเภทนี้ (${file.name}) — รองรับเฉพาะรูปภาพ PNG/JPEG/WEBP, PDF และไฟล์โค้ด/ข้อความ`,
-    );
-  }
-
-  const mimeType = resolveMimeType(file.name, file.type, kind);
-
-  if (kind === 'text') {
-    if (file.size > ATTACHMENT_LIMITS.MAX_TEXT_BYTES) {
-      throw new Error(`ไฟล์ข้อความ "${file.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 200 KB)`);
-    }
-    const textContent = await readFileText(file);
-    return {
-      id: generateAttachmentId(),
-      name: file.name,
-      kind: 'text',
-      mimeType,
-      sizeBytes: file.size,
-      textContent,
-    };
-  }
-
-  if (file.size > ATTACHMENT_LIMITS.MAX_BINARY_BYTES) {
-    throw new Error(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 4 MB)`);
-  }
-
+  // Validate size/type before reading file bytes into memory.
+  assertValidAttachmentMeta(file.name, file.type, file.size, existingCount);
   const bytes = await readFileBytes(file);
-  return {
-    id: generateAttachmentId(),
-    name: file.name,
-    kind,
-    mimeType,
-    sizeBytes: file.size,
-    base64Data: bytesToBase64(bytes),
-  };
+  return bytesToAttachment({ name: file.name, mimeType: file.type, bytes, existingCount });
 }
 
-/**
- * Converts a `data:image/(png|jpeg|webp);base64,...` URL into a normalized image attachment.
- */
 export function dataUrlToImageAttachment(
   dataUrl: string,
   name?: string,

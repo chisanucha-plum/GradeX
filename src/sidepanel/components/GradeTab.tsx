@@ -357,6 +357,7 @@ export function GradeTab({
   const stopAutoLoop = (notice?: ActionNotice) => {
     autoLoopRef.current = false;
     loopRunIdRef.current += 1;
+    requestEpochRef.current += 1;
     waitingForNextFromKeyRef.current = null;
     clearLoopTimers();
     evalAbortRef.current?.abort();
@@ -364,6 +365,7 @@ export function GradeTab({
     setIsAutoLoopRunning(false);
     setIsFetchingFiles(false);
     setIsEvaluating(false);
+    setIsApplying(false);
     if (notice) {
       setActionNotice(notice);
     }
@@ -422,6 +424,7 @@ export function GradeTab({
   useEffect(() => {
     if (contextKey !== prevContextKeyRef.current) {
       prevContextKeyRef.current = contextKey;
+      if (autoLoopRef.current) stopAutoLoop();
       advanceEpochAndResetTransientState();
       setSelectedCommentIds((prev) => prev.filter((id) => activeCommentsById.has(id)));
       setAiSuggestedIds((prev) => {

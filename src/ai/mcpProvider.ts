@@ -76,9 +76,6 @@ function normalizeBridgeResult(
   };
 }
 
-/**
- * Checks connectivity to the local Antigravity MCP Bridge HTTP endpoint (`/health`).
- */
 export async function testMcpBridgeConnection(
   config: AiConfig,
   fetchFn?: typeof fetch,
@@ -115,10 +112,6 @@ export async function testMcpBridgeConnection(
   }
 }
 
-/**
- * Queues a student submission on the local Antigravity MCP Bridge and polls until Antigravity
- * calls `submit_grading_result` or the request is aborted/timed out.
- */
 export async function evaluateWithMcpBridge(args: {
   config: AiConfig;
   subject?: Subject;

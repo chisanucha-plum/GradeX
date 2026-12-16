@@ -385,12 +385,7 @@ async function handleFetchClassroomFiles(
   const fetchImpl = fetchFn ?? fetch;
   activeFileFetchByApi.set(chromeApi, (activeFileFetchByApi.get(chromeApi) ?? 0) + 1);
   try {
-    let tab: ChromeTabLike | undefined;
-    try {
-      tab = await getActiveTab(chromeApi);
-    } catch {
-      tab = undefined;
-    }
+    const tab = await getActiveTab(chromeApi).catch(() => undefined);
 
     if (tab && tab.id !== undefined && isClassroomUrl(tab.url)) {
       try {
@@ -470,12 +465,11 @@ export async function handleRuntimeRequest(
 
 const pushSeqByApi = new WeakMap<ChromeLike, number>();
 
-/**
- * Queries the active tab's Classroom readiness and pushes `CLASSROOM_STATE_UPDATED`
- * to an open Side Panel, ignoring harmless disconnect errors when no panel is open.
- */
 export async function pushActiveTabStatus(chromeApi?: ChromeLike): Promise<void> {
   const api = resolveChromeApi(chromeApi);
+  if ((activeFileFetchByApi.get(api) ?? 0) > 0) {
+    return;
+  }
   const seq = (pushSeqByApi.get(api) ?? 0) + 1;
   pushSeqByApi.set(api, seq);
 
@@ -489,7 +483,7 @@ export async function pushActiveTabStatus(chromeApi?: ChromeLike): Promise<void>
     status = defaultOfflineStatus();
   }
 
-  if (pushSeqByApi.get(api) !== seq) {
+  if (pushSeqByApi.get(api) !== seq || (activeFileFetchByApi.get(api) ?? 0) > 0) {
     return;
   }
 
@@ -547,9 +541,6 @@ export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
   });
 
   api.tabs?.onUpdated?.addListener((_tabId, changeInfo, tab) => {
-    if ((activeFileFetchByApi.get(api) ?? 0) > 0) {
-      return;
-    }
     if (
       tab?.active === true &&
       (changeInfo?.status === 'complete' || typeof changeInfo?.url === 'string')

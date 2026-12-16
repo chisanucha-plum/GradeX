@@ -661,7 +661,10 @@ export function detectStudentKey(doc: Document, href: string): string | null {
     return null;
   }
 
-  const urlPart = `${url.pathname}${url.search}${url.hash}`;
+  // Keep only student-identifying URL parts so switching between a student's own attachments doesn't reset grading state.
+  const subParam = url.searchParams.get('submissionId');
+  const studentHash = /^#u=/i.test(url.hash) ? url.hash : '';
+  const urlPart = `${url.pathname}${subParam ? `?submissionId=${subParam}` : ''}${studentHash}`;
   const studentName = detectStudentName(doc);
   const hasSubmissionUrl = /\/(submissions|g\/tg|student)\b|submissionId=|#u=/i.test(urlPart);
   const hasGradingInputs = findGradeInput(doc) !== null || findPrivateCommentInput(doc) !== null;
@@ -927,32 +930,23 @@ function parseDriveUrl(rawUrl: string): { driveId: string; kind: ClassroomFileKi
   if (host === 'docs.google.com') {
     const docMatch = pathname.match(/^\/(?:u\/\d+\/)?(document|spreadsheets|presentation)\/d\/([^/]+)/);
     if (docMatch && DRIVE_ID_RE.test(docMatch[2])) {
-      const kind: ClassroomFileKind =
-        docMatch[1] === 'document'
-          ? 'gdoc'
-          : docMatch[1] === 'spreadsheets'
-            ? 'gsheet'
-            : 'gslide';
-      return { driveId: docMatch[2], kind };
+      const kindMap: Record<string, ClassroomFileKind> = {
+        document: 'gdoc',
+        spreadsheets: 'gsheet',
+        presentation: 'gslide',
+      };
+      return { driveId: docMatch[2], kind: kindMap[docMatch[1]] };
     }
+  }
+
+  if (host === 'drive.google.com' || host === 'docs.google.com') {
     const fileMatch = pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([^/]+)/);
     if (fileMatch && DRIVE_ID_RE.test(fileMatch[1])) {
       return { driveId: fileMatch[1], kind: 'drive' };
     }
   }
 
-  if (host === 'drive.google.com') {
-    const fileMatch = pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([^/]+)/);
-    if (fileMatch && DRIVE_ID_RE.test(fileMatch[1])) {
-      return { driveId: fileMatch[1], kind: 'drive' };
-    }
-    const queryId = url.searchParams.get('id')?.trim();
-    if (queryId && DRIVE_ID_RE.test(queryId)) {
-      return { driveId: queryId, kind: 'drive' };
-    }
-  }
-
-  if (host === 'classroom.google.com' && pathname.includes('/drive')) {
+  if (host === 'drive.google.com' || (host === 'classroom.google.com' && pathname.includes('/drive'))) {
     const queryId = url.searchParams.get('id')?.trim();
     if (queryId && DRIVE_ID_RE.test(queryId)) {
       return { driveId: queryId, kind: 'drive' };
@@ -991,9 +985,6 @@ function isExcludedAttachmentElement(el: Element): boolean {
   return false;
 }
 
-/**
- * Extracts visible student Drive/Docs file references from the active Classroom grading page DOM.
- */
 export function extractClassroomFileRefs(
   doc: Document,
   href: string,
@@ -1118,10 +1109,6 @@ function findGradingSidebarRoot(doc: Document, gradeInput: HTMLInputElement): El
   return root;
 }
 
-/**
- * Finds the sibling attachment cards listed in Classroom's right grading sidebar.
- * Prefers Classroom's explicit `[data-attachment-id]` items, falling back to sibling cards above Grade.
- */
 export function findClassroomAttachmentCards(doc: Document): HTMLElement[] {
   const explicit = Array.from(doc.querySelectorAll('[data-attachment-id]')).filter(
     (el): el is HTMLElement =>
@@ -1251,6 +1238,10 @@ export async function collectClassroomFileRefs(
 
   if (initialCard && !isCardSelected(initialCard)) {
     activateAttachmentCard(initialCard);
+    const restoreDeadline = Date.now() + Math.min(200, perCardTimeoutMs);
+    while (!isCardSelected(initialCard) && Date.now() <= restoreDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+    }
   }
 
   return order.map((id) => collected.get(id)!);

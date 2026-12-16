@@ -1347,5 +1347,41 @@ describe('GradeTab', () => {
     });
     expect(screen.getByTestId('action-notice')).toHaveTextContent('ตรวจต่อเนื่องครบทุกคนแล้ว');
     expect(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ })).toBeEnabled();
+
+    // 3. Clicking หยุดตรวจต่อเนื่อง mid-fetch invalidates the epoch so late fetch never triggers onEvaluateAi
+    let resolveLateFetch!: (res: FetchClassroomFilesResult) => void;
+    const slowFetch = vi.fn(
+      () =>
+        new Promise<FetchClassroomFilesResult>((resolve) => {
+          resolveLateFetch = resolve;
+        }),
+    );
+    const evalAfterStop = vi.fn();
+    rerender(
+      <GradeTab
+        {...examProps}
+        resetSignal={2}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-3' })}
+        onFetchClassroomFiles={slowFetch}
+        onEvaluateAi={evalAfterStop}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+    await user.click(screen.getByRole('button', { name: 'หยุดตรวจต่อเนื่อง' }));
+
+    await act(async () => {
+      resolveLateFetch({
+        ok: true,
+        source: 'drive',
+        attachments: [
+          { id: 'late-1', name: 'late.png', kind: 'image', mimeType: 'image/png', sizeBytes: 10, base64Data: 'AA==' },
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    expect(evalAfterStop).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ })).toBeEnabled();
   });
 });

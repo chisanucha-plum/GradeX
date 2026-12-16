@@ -1389,9 +1389,9 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     ]);
   });
 
-  it('suppresses CLASSROOM_STATE_UPDATED and keeps PING_STATUS studentKey stable when clicking attachment cards changes URL during EXTRACT_CLASSROOM_FILES', async () => {
+  it('keeps detectStudentKey stable across attachment query switches and suppresses CLASSROOM_STATE_UPDATED during EXTRACT_CLASSROOM_FILES even if pathname changes', async () => {
     const driveIds = ['1StableTestDriveIdAAA11', '1StableTestDriveIdBBB22'];
-    let currentHref = 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=1';
+    let currentHref = 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1/file1?att=1';
     const doc = createDoc(`
       <header><button aria-haspopup="listbox">Atipat Aissara</button></header>
       <main><iframe id="pv" src="https://drive.google.com/file/d/${driveIds[0]}/preview"></iframe></main>
@@ -1404,12 +1404,24 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
       </aside>
     `);
 
+    // Switching viewer query (?att=1 -> ?att=2) keeps studentKey identical; switching submissionId/#u= changes it.
+    expect(
+      detectStudentKey(doc, 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=1'),
+    ).toBe(
+      detectStudentKey(doc, 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=2'),
+    );
+    expect(
+      detectStudentKey(doc, 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1#u=111'),
+    ).not.toBe(
+      detectStudentKey(doc, 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1#u=222'),
+    );
+
     const pv = doc.getElementById('pv') as HTMLIFrameElement;
     const items = Array.from(doc.querySelectorAll('li[data-attachment-id]')) as HTMLElement[];
     items.forEach((item, idx) => {
       item.addEventListener('click', () => {
         items.forEach((el, i) => el.setAttribute('aria-selected', String(i === idx)));
-        currentHref = `https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=${idx + 1}`;
+        currentHref = `https://classroom.google.com/u/0/g/tg/C1/A2/sub1/file${idx + 1}?att=${idx + 1}`;
         setTimeout(() => {
           pv.setAttribute('src', `https://drive.google.com/file/d/${driveIds[idx]}/preview`);
         }, 10);
@@ -1440,7 +1452,7 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     const refs = await new Promise<unknown>((resolve) => {
       const keepAlive = handler({ type: 'EXTRACT_CLASSROOM_FILES' }, {}, resolve);
       expect(keepAlive).toBe(true);
-      // Ping while mid-cycle on ?att=2 -> must still report ?att=1 stable studentKey
+      // Ping while mid-cycle on /file2 -> must still report /file1 stable studentKey
       handler({ type: 'PING_STATUS' }, {}, (res) => {
         midCyclePing = res;
       });
@@ -1450,8 +1462,7 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     controller.cleanup();
 
     expect(refs).toHaveLength(2);
-    expect((midCyclePing as { studentKey: string }).studentKey).toContain('?att=1');
-    // Zero extra CLASSROOM_STATE_UPDATED broadcasts triggered during attachment cycling
+    expect((midCyclePing as { studentKey: string }).studentKey).toContain('/file1|');
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });
