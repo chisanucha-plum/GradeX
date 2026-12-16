@@ -237,6 +237,16 @@ export async function captureActiveTabScreenshot(
   }
 }
 
+export function setAgentCursorState(
+  active: boolean,
+  label?: string,
+  runtimeSender: RuntimeSender = sendRuntimeMessage,
+): void {
+  void runtimeSender({ type: 'SET_AGENT_CURSOR', active, ...(label ? { label } : {}) }).catch(
+    () => {},
+  );
+}
+
 export async function fetchClassroomFiles(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<FetchClassroomFilesResult> {

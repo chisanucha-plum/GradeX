@@ -23,6 +23,7 @@ import {
   captureActiveTabScreenshot,
   fetchClassroomFiles,
   getClassroomStatus,
+  setAgentCursorState,
   subscribeClassroomUpdates,
   type ApplyOutcome,
 } from './chromeBridge';
@@ -35,6 +36,7 @@ export interface AppBridge {
   getClassroomStatus: () => Promise<ClassroomStatus>;
   captureActiveTabScreenshot: () => Promise<CaptureTabResult>;
   fetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
+  setAgentCursorState?: (active: boolean, label?: string) => void;
   applyToClassroomWithFallback: (payload: FillClassroomPayload) => Promise<ApplyOutcome>;
   subscribeClassroomUpdates: (handler: (status: ClassroomStatus) => void) => () => void;
   copyText?: (text: string) => Promise<boolean>;
@@ -72,6 +74,7 @@ const defaultBridge: AppBridge = {
   getClassroomStatus: () => getClassroomStatus(),
   captureActiveTabScreenshot: () => captureActiveTabScreenshot(),
   fetchClassroomFiles: () => fetchClassroomFiles(),
+  setAgentCursorState: (active, label) => setAgentCursorState(active, label),
   applyToClassroomWithFallback: (payload) => applyToClassroomWithFallback(payload),
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
   copyText: writeClipboardText,
@@ -471,6 +474,7 @@ export function App({
               onFetchClassroomFiles={
                 bridge.fetchClassroomFiles ? () => bridge.fetchClassroomFiles!() : undefined
               }
+              onSetAgentCursor={bridge.setAgentCursorState}
               onEvaluateAi={(args) =>
                 evaluateAi({
                   config: aiConfigRef.current,

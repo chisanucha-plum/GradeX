@@ -55,6 +55,7 @@ export interface GradeTabProps {
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
   onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
+  onSetAgentCursor?: (active: boolean, label?: string) => void;
   autoLoopSettleMs?: number;
   onEvaluateAi: (args: {
     subject?: Subject;
@@ -178,6 +179,7 @@ export function GradeTab({
   onCopyText,
   onCaptureTab,
   onFetchClassroomFiles,
+  onSetAgentCursor,
   autoLoopSettleMs = 900,
   onEvaluateAi,
   onOpenAiSettings,
@@ -371,12 +373,20 @@ export function GradeTab({
     }
   };
 
+  const prevEvaluatingRef = useRef(false);
+  useEffect(() => {
+    if (isEvaluating === prevEvaluatingRef.current) return;
+    prevEvaluatingRef.current = isEvaluating;
+    onSetAgentCursor?.(isEvaluating, 'AGY · กำลังตรวจงาน...');
+  }, [isEvaluating, onSetAgentCursor]);
+
   useEffect(
     () => () => {
       autoLoopRef.current = false;
       clearLoopTimers();
       evalAbortRef.current?.abort();
       evalAbortRef.current = null;
+      onSetAgentCursor?.(false);
     },
     [],
   );

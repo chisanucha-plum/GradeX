@@ -167,6 +167,7 @@ export type RuntimeRequest =
   | { type: 'PING_STATUS' }
   | { type: 'EXTRACT_CLASSROOM_FILES' }
   | { type: 'FETCH_CLASSROOM_FILES' }
+  | { type: 'SET_AGENT_CURSOR'; active: boolean; label?: string }
   | { type: 'FILL_CLASSROOM'; payload: FillClassroomPayload };
 
 export type RuntimeEvent = {

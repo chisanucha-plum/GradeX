@@ -123,6 +123,16 @@ export function initClassroomContentScript(
         });
       return true;
     }
+    if (message.type === 'SET_AGENT_CURSOR') {
+      const cursor = getAgentCursor(doc);
+      if (message.active) {
+        cursor.startScanning(message.label);
+      } else {
+        cursor.stopScanning();
+      }
+      sendResponse({ ok: true });
+      return;
+    }
     if (message.type === 'FILL_CLASSROOM') {
       if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(

@@ -22,6 +22,7 @@ const HANDLED_REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'GET_CLASSROOM_STATUS',
   'CAPTURE_ACTIVE_TAB',
   'FETCH_CLASSROOM_FILES',
+  'SET_AGENT_CURSOR',
   'FILL_CLASSROOM',
   'PING_STATUS',
 ]);
@@ -458,6 +459,13 @@ export async function handleRuntimeRequest(
       return handleCaptureActiveTab(api);
     case 'FETCH_CLASSROOM_FILES':
       return handleFetchClassroomFiles(api, fetchFn);
+    case 'SET_AGENT_CURSOR': {
+      const tab = await getActiveTab(api).catch(() => undefined);
+      if (tab?.id !== undefined && isClassroomUrl(tab.url)) {
+        await api.tabs?.sendMessage(tab.id, request).catch(() => undefined);
+      }
+      return { ok: true };
+    }
     case 'FILL_CLASSROOM':
       return handleFillClassroom(request.payload, api);
   }

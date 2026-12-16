@@ -49,4 +49,39 @@ describe('agentCursor overlay', () => {
     await cursor.moveTo(el, 'AGY · ทดสอบ', { click: true });
     expect(doc.getElementById('cgh-agent-cursor-host')).toBeNull();
   });
+
+  it('glides across preview waypoints during startScanning and stops cleanly on stopScanning', async () => {
+    const doc = document.implementation.createHTMLDocument('Scan Test');
+    const main = doc.createElement('main');
+    main.getBoundingClientRect = () =>
+      ({
+        left: 100,
+        top: 80,
+        width: 500,
+        height: 400,
+        right: 600,
+        bottom: 480,
+        x: 100,
+        y: 80,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    doc.body.appendChild(main);
+
+    const cursor = createAgentCursor(doc);
+    cursor.startScanning('AGY · กำลังตรวจงาน...', 15);
+
+    const host = doc.getElementById('cgh-agent-cursor-host');
+    const root = host?.shadowRoot ?? host;
+    const pointer = root?.querySelector('.pointer') as HTMLElement | null;
+    expect(pointer?.classList.contains('scanning')).toBe(true);
+    const firstTransform = pointer?.style.transform;
+    expect(firstTransform).toContain('translate3d(');
+
+    await new Promise((r) => setTimeout(r, 35));
+    expect(pointer?.style.transform).not.toBe(firstTransform);
+
+    cursor.stopScanning();
+    expect(pointer?.classList.contains('scanning')).toBe(false);
+    cursor.destroy();
+  });
 });

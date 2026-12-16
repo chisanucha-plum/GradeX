@@ -2,6 +2,16 @@ const HOST_ID = 'cgh-agent-cursor-host';
 const AUTO_HIDE_MS = 1200;
 const GLIDE_MS = 220;
 const CLICK_WAIT_MS = 120;
+const SCAN_STEP_MS = 950;
+// Organic reading path (normalized [x, y] fractions across the preview pane).
+const SCAN_WAYPOINTS: ReadonlyArray<readonly [number, number]> = [
+  [0.28, 0.24],
+  [0.64, 0.3],
+  [0.34, 0.48],
+  [0.68, 0.56],
+  [0.32, 0.72],
+  [0.58, 0.42],
+];
 
 const CURSOR_STYLES = `
 :host {
@@ -52,6 +62,9 @@ const CURSOR_STYLES = `
   will-change: transform;
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+.pointer.scanning {
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 .arrow {
   width: 20px;
   height: 20px;
@@ -87,6 +100,19 @@ const CURSOR_STYLES = `
   background: #6366f1;
   flex-shrink: 0;
 }
+.pointer.scanning .dot {
+  animation: cgh-pulse 1.1s ease-in-out infinite;
+}
+@keyframes cgh-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
+}
 .ripple {
   position: fixed;
   top: 0;
@@ -115,11 +141,15 @@ const CURSOR_STYLES = `
 }
 @media (prefers-reduced-motion: reduce) {
   .pointer,
+  .pointer.scanning,
   .reticle {
     transition: opacity 120ms ease-out;
   }
+  .pointer.scanning .dot,
   .ripple.pulse {
     animation: none;
+  }
+  .ripple.pulse {
     opacity: 0;
   }
 }
@@ -131,6 +161,8 @@ export interface AgentCursorController {
     label: string,
     options?: { click?: boolean; settleMs?: number },
   ): Promise<void>;
+  startScanning(label?: string, stepMs?: number): void;
+  stopScanning(): void;
   hide(): void;
   destroy(): void;
 }
@@ -156,9 +188,20 @@ export function createAgentCursor(doc: Document): AgentCursorController {
   let ripple: HTMLDivElement | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let clickTimer: ReturnType<typeof setTimeout> | null = null;
+  let scanTimer: ReturnType<typeof setInterval> | null = null;
+  let scanIndex = 0;
   let hasMoved = false;
 
+  const stopScanLoop = () => {
+    if (scanTimer !== null) {
+      clearInterval(scanTimer);
+      scanTimer = null;
+    }
+    pointer?.classList.remove('scanning');
+  };
+
   const clearTimers = () => {
+    stopScanLoop();
     if (hideTimer !== null) {
       clearTimeout(hideTimer);
       hideTimer = null;
@@ -167,6 +210,28 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       clearTimeout(clickTimer);
       clickTimer = null;
     }
+  };
+
+  const getScanBounds = (): { left: number; top: number; width: number; height: number } | null => {
+    const preview = doc.querySelector(
+      'iframe[src*="drive.google.com"], iframe[src*="docs.google.com"], main',
+    );
+    if (preview && typeof preview.getBoundingClientRect === 'function') {
+      const rect = preview.getBoundingClientRect();
+      if (rect.width >= 80 && rect.height >= 80) {
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      }
+    }
+    const win = doc.defaultView;
+    if (win && win.innerWidth >= 320 && win.innerHeight >= 240) {
+      return {
+        left: Math.round(win.innerWidth * 0.12),
+        top: Math.round(win.innerHeight * 0.16),
+        width: Math.round(win.innerWidth * 0.56),
+        height: Math.round(win.innerHeight * 0.68),
+      };
+    }
+    return null;
   };
 
   const ensureMounted = (): boolean => {
@@ -225,6 +290,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
 
   return {
     async moveTo(el, label, options = {}) {
+      stopScanLoop();
       if (!el || typeof el.getBoundingClientRect !== 'function') return;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 && rect.height <= 0) return;
@@ -268,6 +334,39 @@ export function createAgentCursor(doc: Document): AgentCursorController {
         }, CLICK_WAIT_MS);
         await waitMs(reduced ? 20 : CLICK_WAIT_MS);
       }
+    },
+
+    startScanning(label = 'AGY · กำลังตรวจงาน...', stepMs = SCAN_STEP_MS) {
+      const bounds = getScanBounds();
+      if (!bounds || !ensureMounted() || !layer || !reticle || !pointer || !tagText) return;
+
+      clearTimers();
+      tagText.textContent = label;
+      reticle.classList.remove('active');
+      layer.classList.add('visible');
+      pointer.classList.add('scanning');
+
+      const stepToWaypoint = () => {
+        if (doc.defaultView && doc.hidden) return;
+        const liveBounds = getScanBounds() ?? bounds;
+        const [fx, fy] = SCAN_WAYPOINTS[scanIndex % SCAN_WAYPOINTS.length];
+        scanIndex += 1;
+        const x = Math.round(liveBounds.left + liveBounds.width * fx);
+        const y = Math.round(liveBounds.top + liveBounds.height * fy);
+        hasMoved = true;
+        pointer?.style.setProperty('transform', `translate3d(${x}px, ${y}px, 0)`);
+      };
+
+      stepToWaypoint();
+      if (prefersReducedMotion(doc)) return;
+
+      scanTimer = setInterval(stepToWaypoint, stepMs);
+    },
+
+    stopScanning() {
+      if (scanTimer === null && !pointer?.classList.contains('scanning')) return;
+      stopScanLoop();
+      scheduleAutoHide();
     },
 
     hide() {
