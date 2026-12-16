@@ -205,10 +205,10 @@ export async function fillAndOptionallyPostClassroomFields(
   const cursor = getAgentCursor(doc);
   const { result, gradeInput, commentInput } = fillClassroomFieldsInternal(doc, payload);
   if (result.gradeFilled && gradeInput && payload.score !== null) {
-    await cursor.moveTo(gradeInput, `AGY · กรอกคะแนน ${payload.score}`);
+    await cursor.moveTo(gradeInput, `กรอกคะแนน ${payload.score}`);
   }
   if (result.commentFilled && commentInput) {
-    await cursor.moveTo(commentInput, 'AGY · กรอกคอมเมนต์');
+    await cursor.moveTo(commentInput, 'กรอกคอมเมนต์');
   }
   const pollIntervalMs = options.pollIntervalMs ?? 50;
   let currentResult: FillResult = result;
@@ -222,7 +222,7 @@ export async function fillAndOptionallyPostClassroomFields(
     while (true) {
       const postBtn = findPrivateCommentPostButton(doc, commentInput);
       if (postBtn && isButtonEnabled(postBtn)) {
-        await cursor.moveTo(postBtn, 'AGY · โพสต์คอมเมนต์', { click: true });
+        await cursor.moveTo(postBtn, 'โพสต์คอมเมนต์', { click: true });
         postBtn.click();
         posted = true;
         break;
@@ -277,7 +277,7 @@ export async function fillAndOptionallyPostClassroomFields(
 
   const nextBtn = findNextStudentButton(doc);
   if (nextBtn && isButtonEnabled(nextBtn)) {
-    await cursor.moveTo(nextBtn, 'AGY · ไปคนถัดไป', { click: true });
+    await cursor.moveTo(nextBtn, 'ไปคนถัดไป', { click: true });
     const ViewMouseEvent = nextBtn.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
     nextBtn.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
     nextBtn.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));

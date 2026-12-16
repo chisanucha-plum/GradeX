@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAgentCursor } from '../agentCursor';
 
 describe('agentCursor overlay', () => {
-  it('mounts Shadow DOM cursor with pointer-events:none, glides to target rect, pulses on click, and destroys cleanly', async () => {
+  it('mounts navy-blue Shadow DOM cursor with pointer-events:none, glides without AGY prefix, and destroys cleanly', async () => {
     const doc = document.implementation.createHTMLDocument('Cursor Test');
     const btn = doc.createElement('button');
     btn.textContent = 'Next student';
@@ -21,7 +21,7 @@ describe('agentCursor overlay', () => {
     doc.body.appendChild(btn);
 
     const cursor = createAgentCursor(doc);
-    await cursor.moveTo(btn, 'AGY · ไปคนถัดไป', { click: true, settleMs: 1 });
+    await cursor.moveTo(btn, 'ไปคนถัดไป', { click: true, settleMs: 1 });
 
     const host = doc.getElementById('cgh-agent-cursor-host');
     expect(host).not.toBeNull();
@@ -30,9 +30,14 @@ describe('agentCursor overlay', () => {
 
     const root = host?.shadowRoot ?? host;
     const label = root?.querySelector('.label');
+    const arrowPath = root?.querySelector('.arrow path');
+    const styleText = root?.querySelector('style')?.textContent ?? '';
     const pointer = root?.querySelector('.pointer') as HTMLElement | null;
     const reticle = root?.querySelector('.reticle') as HTMLElement | null;
-    expect(label?.textContent).toBe('AGY · ไปคนถัดไป');
+    expect(label?.textContent).toBe('ไปคนถัดไป');
+    expect(label?.textContent).not.toContain('AGY');
+    expect(arrowPath?.getAttribute('fill')).toBe('#1e3a8a');
+    expect(styleText).toContain('#0f2454');
     expect(pointer?.style.transform).toMatch(/translate3d\(220px,\s*76px,\s*0(?:px)?\)/);
     expect(reticle?.classList.contains('active')).toBe(true);
 
@@ -46,11 +51,11 @@ describe('agentCursor overlay', () => {
     doc.body.appendChild(el);
 
     const cursor = createAgentCursor(doc);
-    await cursor.moveTo(el, 'AGY · ทดสอบ', { click: true });
+    await cursor.moveTo(el, 'ทดสอบ', { click: true });
     expect(doc.getElementById('cgh-agent-cursor-host')).toBeNull();
   });
 
-  it('glides across preview waypoints during startScanning and stops cleanly on stopScanning', async () => {
+  it('sweeps across preview waypoints and clicks back-and-forth across file cards during startScanning', async () => {
     const doc = document.implementation.createHTMLDocument('Scan Test');
     const main = doc.createElement('main');
     main.getBoundingClientRect = () =>
@@ -67,8 +72,32 @@ describe('agentCursor overlay', () => {
       }) as DOMRect;
     doc.body.appendChild(main);
 
+    const makeCard = (top: number) => {
+      const li = doc.createElement('li');
+      li.getBoundingClientRect = () =>
+        ({
+          left: 650,
+          top,
+          width: 140,
+          height: 30,
+          right: 790,
+          bottom: top + 30,
+          x: 650,
+          y: top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      doc.body.appendChild(li);
+      return li;
+    };
+    const cards = [makeCard(120), makeCard(160)];
+    const clickedCards: HTMLElement[] = [];
+
     const cursor = createAgentCursor(doc);
-    cursor.startScanning('AGY · กำลังตรวจงาน...', 15);
+    cursor.startScanning('กำลังตรวจงาน...', {
+      stepMs: 12,
+      getFileCards: () => cards,
+      onClickCard: vi.fn((c: HTMLElement) => clickedCards.push(c)),
+    });
 
     const host = doc.getElementById('cgh-agent-cursor-host');
     const root = host?.shadowRoot ?? host;
@@ -77,8 +106,9 @@ describe('agentCursor overlay', () => {
     const firstTransform = pointer?.style.transform;
     expect(firstTransform).toContain('translate3d(');
 
-    await new Promise((r) => setTimeout(r, 35));
+    await new Promise((r) => setTimeout(r, 120));
     expect(pointer?.style.transform).not.toBe(firstTransform);
+    expect(clickedCards.length).toBeGreaterThanOrEqual(1);
 
     cursor.stopScanning();
     expect(pointer?.classList.contains('scanning')).toBe(false);

@@ -2,6 +2,7 @@ import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/type
 import { getAgentCursor } from './agentCursor';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
 import {
+  activateAttachmentCard,
   collectClassroomFileRefs,
   extractClassroomFileRefs,
   findClassroomAttachmentCards,
@@ -89,13 +90,15 @@ export function initClassroomContentScript(
   let lastStatusKey = serializeStatus(initialStatus);
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let isCollectingFiles = false;
+  let isScanningFiles = false;
+  const isSuppressingStatus = () => isCollectingFiles || isScanningFiles;
 
   addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== 'object') {
       return;
     }
     if (message.type === 'PING_STATUS') {
-      sendResponse(isCollectingFiles ? lastStableStatus : inspectClassroomPage(doc, getHref()));
+      sendResponse(isSuppressingStatus() ? lastStableStatus : inspectClassroomPage(doc, getHref()));
       return;
     }
     if (message.type === 'EXTRACT_CLASSROOM_FILES') {
@@ -126,14 +129,31 @@ export function initClassroomContentScript(
     if (message.type === 'SET_AGENT_CURSOR') {
       const cursor = getAgentCursor(doc);
       if (message.active) {
-        cursor.startScanning(message.label);
+        isScanningFiles = true;
+        if (debounceTimer !== null) {
+          clearTimeout(debounceTimer);
+          debounceTimer = null;
+        }
+        cursor.startScanning(message.label, {
+          getFileCards: () => findClassroomAttachmentCards(doc),
+          onClickCard: activateAttachmentCard,
+        });
       } else {
+        const wasScanning = isScanningFiles;
+        isScanningFiles = false;
+        if (wasScanning) {
+          lastHref = getHref();
+        }
         cursor.stopScanning();
       }
       sendResponse({ ok: true });
       return;
     }
     if (message.type === 'FILL_CLASSROOM') {
+      if (isScanningFiles) {
+        isScanningFiles = false;
+        lastHref = getHref();
+      }
       if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(
           (result) => {
@@ -159,7 +179,7 @@ export function initClassroomContentScript(
 
   const flushStatusCheck = () => {
     debounceTimer = null;
-    if (isCollectingFiles) return;
+    if (isSuppressingStatus()) return;
     const href = getHref();
     lastHref = href;
     const nextStatus = inspectClassroomPage(doc, href);
@@ -172,7 +192,7 @@ export function initClassroomContentScript(
   };
 
   const scheduleCheck = () => {
-    if (isCollectingFiles) return;
+    if (isSuppressingStatus()) return;
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
     }
@@ -221,6 +241,8 @@ export function initClassroomContentScript(
 
   return {
     cleanup: () => {
+      isCollectingFiles = false;
+      isScanningFiles = false;
       observer.disconnect();
       getAgentCursor(doc).destroy();
       if (debounceTimer !== null) {

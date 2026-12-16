@@ -377,7 +377,7 @@ export function GradeTab({
   useEffect(() => {
     if (isEvaluating === prevEvaluatingRef.current) return;
     prevEvaluatingRef.current = isEvaluating;
-    onSetAgentCursor?.(isEvaluating, 'AGY · กำลังตรวจงาน...');
+    onSetAgentCursor?.(isEvaluating, 'กำลังตรวจงาน...');
   }, [isEvaluating, onSetAgentCursor]);
 
   useEffect(

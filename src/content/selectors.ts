@@ -1169,7 +1169,7 @@ function isCardSelected(el: HTMLElement): boolean {
   );
 }
 
-function activateAttachmentCard(card: HTMLElement): void {
+export function activateAttachmentCard(card: HTMLElement): void {
   const ViewMouseEvent = card.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
   card.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
   card.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
@@ -1225,7 +1225,7 @@ export async function collectClassroomFileRefs(
     if (i === initialIndex && hadInitialRef) continue;
     const card = cards[i];
     const cardName = extractElementFileName(card);
-    await cursor.moveTo(card, `AGY · อ่านไฟล์ ${i + 1}/${cards.length}`, { click: true });
+    await cursor.moveTo(card, `อ่านไฟล์ ${i + 1}/${cards.length}`, { click: true });
     activateAttachmentCard(card);
 
     const deadline = Date.now() + perCardTimeoutMs;
@@ -1242,7 +1242,7 @@ export async function collectClassroomFileRefs(
   }
 
   if (initialCard && !isCardSelected(initialCard)) {
-    await cursor.moveTo(initialCard, `AGY · ดึงครบ ${order.length} ไฟล์`, { click: true });
+    await cursor.moveTo(initialCard, `ดึงครบ ${order.length} ไฟล์`, { click: true });
     activateAttachmentCard(initialCard);
     const restoreDeadline = Date.now() + Math.min(200, perCardTimeoutMs);
     while (!isCardSelected(initialCard) && Date.now() <= restoreDeadline) {

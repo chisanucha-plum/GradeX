@@ -2,15 +2,15 @@ const HOST_ID = 'cgh-agent-cursor-host';
 const AUTO_HIDE_MS = 1200;
 const GLIDE_MS = 220;
 const CLICK_WAIT_MS = 120;
-const SCAN_STEP_MS = 950;
-// Organic reading path (normalized [x, y] fractions across the preview pane).
+const SCAN_STEP_MS = 650;
+// Horizontal reading/scrubbing sweep across the student's work preview.
 const SCAN_WAYPOINTS: ReadonlyArray<readonly [number, number]> = [
-  [0.28, 0.24],
-  [0.64, 0.3],
-  [0.34, 0.48],
-  [0.68, 0.56],
-  [0.32, 0.72],
-  [0.58, 0.42],
+  [0.22, 0.26],
+  [0.7, 0.28],
+  [0.24, 0.46],
+  [0.72, 0.48],
+  [0.26, 0.66],
+  [0.68, 0.68],
 ];
 
 const CURSOR_STYLES = `
@@ -38,10 +38,10 @@ const CURSOR_STYLES = `
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border: 1.5px solid #4f46e5;
+  border: 1.5px solid #1e3a8a;
   border-radius: 8px;
-  background: rgba(79, 70, 229, 0.07);
-  box-shadow: 0 4px 14px -4px rgba(79, 70, 229, 0.28);
+  background: rgba(30, 58, 138, 0.08);
+  box-shadow: 0 4px 14px -4px rgba(15, 36, 84, 0.32);
   opacity: 0;
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -63,13 +63,13 @@ const CURSOR_STYLES = `
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .pointer.scanning {
-  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .arrow {
   width: 20px;
   height: 20px;
   flex-shrink: 0;
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.32));
+  filter: drop-shadow(0 3px 6px rgba(15, 36, 84, 0.36));
   transition: transform 110ms ease-out;
 }
 .pointer.clicking .arrow {
@@ -82,10 +82,10 @@ const CURSOR_STYLES = `
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #0f172a;
+  background: #0f2454;
   color: #f8fafc;
-  border: 1px solid rgba(248, 250, 252, 0.14);
-  box-shadow: 0 8px 20px -4px rgba(15, 23, 42, 0.36);
+  border: 1px solid rgba(191, 219, 254, 0.24);
+  box-shadow: 0 8px 20px -4px rgba(15, 36, 84, 0.4);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.25;
@@ -97,7 +97,7 @@ const CURSOR_STYLES = `
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #6366f1;
+  background: #60a5fa;
   flex-shrink: 0;
 }
 .pointer.scanning .dot {
@@ -122,7 +122,7 @@ const CURSOR_STYLES = `
   margin-left: -12px;
   margin-top: -12px;
   border-radius: 50%;
-  border: 2px solid #4f46e5;
+  border: 2px solid #1e3a8a;
   opacity: 0;
   pointer-events: none;
 }
@@ -155,13 +155,19 @@ const CURSOR_STYLES = `
 }
 `;
 
+export interface ScanOptions {
+  stepMs?: number;
+  getFileCards?: () => HTMLElement[];
+  onClickCard?: (card: HTMLElement) => void;
+}
+
 export interface AgentCursorController {
   moveTo(
     el: Element | null | undefined,
     label: string,
     options?: { click?: boolean; settleMs?: number },
   ): Promise<void>;
-  startScanning(label?: string, stepMs?: number): void;
+  startScanning(label?: string, options?: ScanOptions): void;
   stopScanning(): void;
   hide(): void;
   destroy(): void;
@@ -266,7 +272,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
     pointer.className = 'pointer';
     pointer.innerHTML =
       '<svg class="arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<path d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.5L4.5 3.5Z" fill="#0f172a" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>' +
+      '<path d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.5L4.5 3.5Z" fill="#1e3a8a" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>' +
       '</svg>' +
       '<span class="tag"><span class="dot"></span><span class="label"></span></span>';
 
@@ -336,7 +342,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       }
     },
 
-    startScanning(label = 'AGY · กำลังตรวจงาน...', stepMs = SCAN_STEP_MS) {
+    startScanning(label = 'กำลังตรวจงาน...', options: ScanOptions = {}) {
       const bounds = getScanBounds();
       if (!bounds || !ensureMounted() || !layer || !reticle || !pointer || !tagText) return;
 
@@ -346,8 +352,54 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       layer.classList.add('visible');
       pointer.classList.add('scanning');
 
+      const stepMs = options.stepMs ?? SCAN_STEP_MS;
+      let tickCount = 0;
+      let cardCursor = 0;
+
+      const pulseAt = (x: number, y: number) => {
+        if (!pointer || !ripple) return;
+        pointer.classList.add('clicking');
+        ripple.style.setProperty('--rx', `${x}px`);
+        ripple.style.setProperty('--ry', `${y}px`);
+        ripple.classList.remove('pulse');
+        void ripple.offsetWidth;
+        ripple.classList.add('pulse');
+        if (clickTimer !== null) clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+          clickTimer = null;
+          pointer?.classList.remove('clicking');
+        }, CLICK_WAIT_MS);
+      };
+
       const stepToWaypoint = () => {
         if (doc.defaultView && doc.hidden) return;
+        tickCount += 1;
+
+        // Every 4th tick, glide over to click the next student file card so all chunks stay visible while grading.
+        const cards = options.getFileCards?.() ?? [];
+        if (tickCount > 1 && tickCount % 4 === 0 && cards.length >= 2) {
+          const card = cards[cardCursor % cards.length];
+          cardCursor += 1;
+          const rect = card.getBoundingClientRect();
+          if (rect.width > 0 || rect.height > 0) {
+            const cx = Math.round(rect.left + Math.min(rect.width * 0.5, 48));
+            const cy = Math.round(rect.top + rect.height * 0.5);
+            hasMoved = true;
+            reticle?.classList.add('active');
+            reticle?.style.setProperty('width', `${Math.round(rect.width + 6)}px`);
+            reticle?.style.setProperty('height', `${Math.round(rect.height + 6)}px`);
+            reticle?.style.setProperty(
+              'transform',
+              `translate3d(${Math.round(rect.left - 3)}px, ${Math.round(rect.top - 3)}px, 0)`,
+            );
+            pointer?.style.setProperty('transform', `translate3d(${cx}px, ${cy}px, 0)`);
+            pulseAt(cx, cy);
+            options.onClickCard ? options.onClickCard(card) : card.click();
+            return;
+          }
+        }
+
+        reticle?.classList.remove('active');
         const liveBounds = getScanBounds() ?? bounds;
         const [fx, fy] = SCAN_WAYPOINTS[scanIndex % SCAN_WAYPOINTS.length];
         scanIndex += 1;
