@@ -55,6 +55,7 @@ export interface GradeTabProps {
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
   onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
+  autoLoopSettleMs?: number;
   onEvaluateAi: (args: {
     subject?: Subject;
     assignment?: Assignment;
@@ -177,6 +178,7 @@ export function GradeTab({
   onCopyText,
   onCaptureTab,
   onFetchClassroomFiles,
+  autoLoopSettleMs = 900,
   onEvaluateAi,
   onOpenAiSettings,
 }: GradeTabProps) {
@@ -324,15 +326,53 @@ export function GradeTab({
   const [isApplying, setIsApplying] = useState(false);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
   const [latePenaltyOverride, setLatePenaltyOverride] = useState<boolean | null>(null);
+  const [isAutoLoopRunning, setIsAutoLoopRunning] = useState(false);
 
   const requestEpochRef = useRef(0);
   const evalAbortRef = useRef<AbortController | null>(null);
+  const autoLoopRef = useRef(false);
+  const loopRunIdRef = useRef(0);
+  const waitingForNextFromKeyRef = useRef<string | null>(null);
+  const gradedKeysRef = useRef<Set<string>>(new Set());
+  const loopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const classroomStatusRef = useRef(classroomStatus);
+  classroomStatusRef.current = classroomStatus;
+  const runAutoLoopStepRef = useRef<() => void>(() => {});
   const prevResetSignalRef = useRef(resetSignal);
   const contextKey = `${activeSubject?.id ?? ''}::${activeAssignment?.id ?? ''}`;
   const prevContextKeyRef = useRef(contextKey);
 
+  const clearLoopTimers = () => {
+    if (loopTimerRef.current !== null) {
+      clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+    if (loopTimeoutRef.current !== null) {
+      clearTimeout(loopTimeoutRef.current);
+      loopTimeoutRef.current = null;
+    }
+  };
+
+  const stopAutoLoop = (notice?: ActionNotice) => {
+    autoLoopRef.current = false;
+    loopRunIdRef.current += 1;
+    waitingForNextFromKeyRef.current = null;
+    clearLoopTimers();
+    evalAbortRef.current?.abort();
+    evalAbortRef.current = null;
+    setIsAutoLoopRunning(false);
+    setIsFetchingFiles(false);
+    setIsEvaluating(false);
+    if (notice) {
+      setActionNotice(notice);
+    }
+  };
+
   useEffect(
     () => () => {
+      autoLoopRef.current = false;
+      clearLoopTimers();
       evalAbortRef.current?.abort();
       evalAbortRef.current = null;
     },
@@ -694,16 +734,42 @@ export function GradeTab({
 
   const canAutoFetch = Boolean(classroomStatus.onClassroom && onFetchClassroomFiles);
 
-  const handleEvaluate = async () => {
+  const scheduleNextLoopStudent = (nextKey: string, runId: number) => {
+    waitingForNextFromKeyRef.current = null;
+    clearLoopTimers();
+    if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
+    if (gradedKeysRef.current.has(nextKey)) {
+      stopAutoLoop({ notice: 'ตรวจครบวนกลับคนเดิมแล้ว — หยุดอัตโนมัติ', tone: 'success' });
+      return;
+    }
+    resetStudentState();
+    loopTimerRef.current = setTimeout(() => {
+      loopTimerRef.current = null;
+      if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
+      runAutoLoopStepRef.current();
+    }, autoLoopSettleMs);
+  };
+
+  useEffect(() => {
+    if (!autoLoopRef.current || waitingForNextFromKeyRef.current === null) return;
+    const currentKey = classroomStatus.studentKey;
+    if (!currentKey || currentKey === waitingForNextFromKeyRef.current) return;
+    scheduleNextLoopStudent(currentKey, loopRunIdRef.current);
+  }, [classroomStatus.studentKey]);
+
+  const runEvaluation = async (autoAdvance: boolean) => {
     if (!isAiConfigured(aiConfig) || isEvaluating || isFetchingFiles) {
       return;
     }
 
     const epoch = requestEpochRef.current;
+    const runId = loopRunIdRef.current;
+    const startedStudentKey = classroomStatusRef.current.studentKey;
     let evalAttachments = attachmentsRef.current;
 
     if (evalAttachments.length === 0) {
       if (!canAutoFetch || !onFetchClassroomFiles) {
+        if (autoAdvance) stopAutoLoop();
         return;
       }
       setIsFetchingFiles(true);
@@ -716,9 +782,9 @@ export function GradeTab({
         }
         setIsFetchingFiles(false);
         if (!fetched.ok || fetched.attachments.length === 0) {
-          setAttachmentError(
-            fetched.ok ? 'ไม่พบไฟล์งานบนหน้า Classroom' : fetched.error,
-          );
+          const msg = fetched.ok ? 'ไม่พบไฟล์งานบนหน้า Classroom' : fetched.error;
+          setAttachmentError(msg);
+          if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' });
           return;
         }
         appendAttachmentsWithCap(fetched.attachments);
@@ -728,9 +794,9 @@ export function GradeTab({
           return;
         }
         setIsFetchingFiles(false);
-        setAttachmentError(
-          err instanceof Error ? err.message : 'ไม่สามารถดึงไฟล์จากหน้า Classroom ได้',
-        );
+        const msg = err instanceof Error ? err.message : 'ไม่สามารถดึงไฟล์จากหน้า Classroom ได้';
+        setAttachmentError(msg);
+        if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' });
         return;
       }
     }
@@ -757,32 +823,131 @@ export function GradeTab({
       const validSuggestedIds = result.selectedCommentIds.filter((id) =>
         activeCommentsById.has(id),
       );
+      const mergedSelectedIds = [...selectedCommentIds];
+      for (const id of validSuggestedIds) {
+        if (!mergedSelectedIds.includes(id)) {
+          mergedSelectedIds.push(id);
+        }
+      }
+
       setAiResult({
         ...result,
         selectedCommentIds: validSuggestedIds,
       });
       setAiSuggestedIds(new Set(validSuggestedIds));
-      setSelectedCommentIds((prev) => {
-        const next = [...prev];
-        for (const id of validSuggestedIds) {
-          if (!next.includes(id)) {
-            next.push(id);
-          }
-        }
-        return next;
-      });
+      setSelectedCommentIds(mergedSelectedIds);
       setIsEvaluating(false);
+
+      if (!autoAdvance || !autoLoopRef.current || runId !== loopRunIdRef.current) {
+        return;
+      }
+
+      if (startedStudentKey) {
+        gradedKeysRef.current.add(startedStudentKey);
+      }
+
+      const nextSelectedComments = mergedSelectedIds
+        .map((id) => activeCommentsById.get(id))
+        .filter((comment): comment is CommentItem => Boolean(comment));
+      const nextScore = calculateHybridScore({
+        maxScore: effectiveMaxScore,
+        scoringBase,
+        selectedComments: nextSelectedComments,
+        manualScoreOverride: null,
+        extraDeduction: isLatePenaltyApplied ? latePenaltyPoints : 0,
+      });
+      const nextCommentText = fillCommentEnabled
+        ? formatCommentText(nextSelectedComments, bank.preferences.separator, extraNote)
+        : '';
+
+      setIsApplying(true);
+      try {
+        const outcome = await onApplyToClassroom({
+          score: nextScore.score,
+          commentText: nextCommentText,
+          commentFillMode: bank.preferences.commentFillMode,
+          autoPostComment: fillCommentEnabled && Boolean(bank.preferences.autoPostComment),
+          autoNextStudent: true,
+        });
+        if (!autoLoopRef.current || runId !== loopRunIdRef.current) {
+          return;
+        }
+        setIsApplying(false);
+        setActionNotice({ notice: outcome.notice, tone: outcome.tone });
+
+        if (!outcome.result.gradeFilled || outcome.result.movedToNextStudent !== true) {
+          stopAutoLoop({
+            notice:
+              outcome.result.gradeFilled && outcome.result.movedToNextStudent === false
+                ? 'ตรวจต่อเนื่องครบทุกคนแล้ว'
+                : outcome.notice,
+            tone: outcome.tone,
+          });
+          return;
+        }
+
+        const latestKey = classroomStatusRef.current.studentKey;
+        if (latestKey && latestKey !== startedStudentKey) {
+          scheduleNextLoopStudent(latestKey, runId);
+        } else {
+          waitingForNextFromKeyRef.current = startedStudentKey ?? '__unknown__';
+          // shortcut: 8s wait for Classroom SPA student transition; stops loop cleanly if stuck.
+          loopTimeoutRef.current = setTimeout(() => {
+            if (autoLoopRef.current && runId === loopRunIdRef.current) {
+              stopAutoLoop({ notice: 'ไม่พบการเปลี่ยนนักเรียนคนถัดไป — หยุดตรวจต่อเนื่อง', tone: 'warning' });
+            }
+          }, 8000);
+        }
+      } catch (applyErr) {
+        if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
+        setIsApplying(false);
+        stopAutoLoop({
+          notice: applyErr instanceof Error ? applyErr.message : 'ไม่สามารถกรอกลง Classroom ได้',
+          tone: 'error',
+        });
+      }
     } catch (err) {
       if (epoch !== requestEpochRef.current) {
         return;
       }
-      setAiError(err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้');
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้';
+      setAiError(msg);
       setIsEvaluating(false);
+      if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+        stopAutoLoop({ notice: msg, tone: 'error' });
+      }
     } finally {
       if (evalAbortRef.current === controller) {
         evalAbortRef.current = null;
       }
     }
+  };
+
+  runAutoLoopStepRef.current = () => {
+    void runEvaluation(true);
+  };
+
+  const handleEvaluate = () => runEvaluation(false);
+
+  const handleToggleAutoLoop = () => {
+    if (autoLoopRef.current) {
+      stopAutoLoop({ notice: 'หยุดตรวจต่อเนื่องแล้ว', tone: 'warning' });
+      return;
+    }
+    if (fillCommentEnabled && !bank.preferences.autoPostComment) {
+      setActionNotice({
+        notice: 'ตรวจต่อเนื่องต้องปิด "กรอกคอมเมนต์" หรือเปิด "โพสต์ทันที" ก่อน',
+        tone: 'warning',
+      });
+      return;
+    }
+    gradedKeysRef.current = new Set();
+    waitingForNextFromKeyRef.current = null;
+    loopRunIdRef.current += 1;
+    autoLoopRef.current = true;
+    setIsAutoLoopRunning(true);
+    setActionNotice(null);
+    void runEvaluation(true);
   };
 
   const handleUseSuggestedNote = (note: string) => {
@@ -936,6 +1101,7 @@ export function GradeTab({
           isCapturing={isCapturing}
           isFetchingFiles={isFetchingFiles}
           isEvaluating={isEvaluating}
+          isAutoLoopRunning={isAutoLoopRunning}
           aiResult={aiResult}
           aiError={aiError}
           attachmentError={attachmentError}
@@ -944,6 +1110,7 @@ export function GradeTab({
           onPasteImage={handlePasteImage}
           onRemoveAttachment={handleRemoveAttachment}
           onEvaluate={handleEvaluate}
+          onToggleAutoLoop={handleToggleAutoLoop}
           onUseSuggestedNote={handleUseSuggestedNote}
           onOpenAiSettings={onOpenAiSettings}
         />
@@ -1288,7 +1455,14 @@ export function GradeTab({
           >
             Copy
           </button>
-          <button type="button" className="btn btn-ghost" onClick={resetStudentState}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              if (autoLoopRef.current) stopAutoLoop();
+              resetStudentState();
+            }}
+          >
             ล้างค่า
           </button>
         </div>

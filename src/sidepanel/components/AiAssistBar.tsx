@@ -17,6 +17,7 @@ interface AiAssistBarProps {
   isCapturing?: boolean;
   isFetchingFiles?: boolean;
   isEvaluating: boolean;
+  isAutoLoopRunning?: boolean;
   aiResult: AiEvaluationResult | null;
   aiError: string | null;
   attachmentError?: string | null;
@@ -25,6 +26,7 @@ interface AiAssistBarProps {
   onPasteImage: (file: File) => void | Promise<void>;
   onRemoveAttachment: (id: string) => void;
   onEvaluate: () => void | Promise<void>;
+  onToggleAutoLoop?: () => void;
   onUseSuggestedNote: (note: string) => void;
   onOpenAiSettings: () => void;
 }
@@ -94,6 +96,7 @@ export function AiAssistBar({
   isCapturing = false,
   isFetchingFiles = false,
   isEvaluating,
+  isAutoLoopRunning = false,
   aiResult,
   aiError,
   attachmentError = null,
@@ -102,6 +105,7 @@ export function AiAssistBar({
   onPasteImage,
   onRemoveAttachment,
   onEvaluate,
+  onToggleAutoLoop,
   onUseSuggestedNote,
   onOpenAiSettings,
 }: AiAssistBarProps) {
@@ -284,6 +288,7 @@ export function AiAssistBar({
               !configured ||
               isEvaluating ||
               isFetchingFiles ||
+              isAutoLoopRunning ||
               (attachments.length === 0 && !canAutoFetch)
             }
             onClick={() => void onEvaluate()}
@@ -298,6 +303,17 @@ export function AiAssistBar({
                   ? 'กำลังให้ AI ประเมิน...'
                   : 'ให้ AI ประเมิน'}
           </button>
+
+          {onToggleAutoLoop && (canAutoFetch || isAutoLoopRunning) ? (
+            <button
+              type="button"
+              className={`btn ${isAutoLoopRunning ? 'btn-danger' : 'btn-secondary'} btn-sm`}
+              disabled={!isAutoLoopRunning && (!configured || isEvaluating || isFetchingFiles)}
+              onClick={onToggleAutoLoop}
+            >
+              {isAutoLoopRunning ? 'หยุดตรวจต่อเนื่อง' : 'ตรวจต่อเนื่อง (Auto Done + คนถัดไป)'}
+            </button>
+          ) : null}
 
           {aiError ? (
             <div className="notice-banner notice-banner--error" role="alert">

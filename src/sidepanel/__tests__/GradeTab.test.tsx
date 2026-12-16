@@ -1220,4 +1220,132 @@ describe('GradeTab', () => {
     expect(evalSpy2).not.toHaveBeenCalled();
     expect(screen.queryByText('code.png')).not.toBeInTheDocument();
   });
+
+  it('runs continuous auto-grade loop (fetch -> eval -> Auto Done -> Next student) until last student and stops on manual หยุด', async () => {
+    const user = userEvent.setup();
+    const baseBank = createSeedGradingBank();
+    const mcpConfig: AiConfig = { ...createDefaultAiConfig(), provider: 'mcp' };
+
+    // 1. Guard: if fillCommentEnabled is true and autoPostComment is false, warns and does not start
+    const onFetch = vi.fn<() => Promise<FetchClassroomFilesResult>>();
+    const { rerender } = render(
+      <GradeTab
+        {...makeProps({
+          bank: baseBank,
+          aiConfig: mcpConfig,
+          onFetchClassroomFiles: onFetch,
+          autoLoopSettleMs: 10,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+    expect(screen.getByTestId('action-notice')).toHaveTextContent(/กรอกคอมเมนต์|โพสต์ทันที/);
+    expect(onFetch).not.toHaveBeenCalled();
+
+    // 2. Exam mode (fillCommentEnabled: false) -> grades Student 1 -> auto Done + Next -> Student 2 -> last student stops
+    const examBank: GradingBankData = {
+      ...baseBank,
+      preferences: { ...baseBank.preferences, fillCommentEnabled: false },
+    };
+
+    const fetchMulti = vi
+      .fn<() => Promise<FetchClassroomFilesResult>>()
+      .mockResolvedValueOnce({
+        ok: true,
+        source: 'drive',
+        attachments: [
+          { id: 's1-a', name: 'p1.png', kind: 'image', mimeType: 'image/png', sizeBytes: 10, base64Data: 'AA==' },
+          { id: 's1-b', name: 'p2.png', kind: 'image', mimeType: 'image/png', sizeBytes: 10, base64Data: 'BB==' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        source: 'drive',
+        attachments: [
+          { id: 's2-a', name: 's2.png', kind: 'image', mimeType: 'image/png', sizeBytes: 10, base64Data: 'CC==' },
+        ],
+      });
+
+    const evalMock = vi
+      .fn()
+      .mockResolvedValueOnce({ selectedCommentIds: ['cmt-assign-no-for'], summary: 'S1' })
+      .mockResolvedValueOnce({ selectedCommentIds: [], summary: 'S2' });
+
+    const applyMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        result: {
+          gradeFilled: true,
+          commentFilled: false,
+          movedToNextStudent: true,
+          gradeSkipped: false,
+          commentSkipped: true,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice: 'กรอกคะแนนแล้ว • ไปคนถัดไป',
+        tone: 'success' as const,
+      })
+      .mockResolvedValueOnce({
+        result: {
+          gradeFilled: true,
+          commentFilled: false,
+          movedToNextStudent: false,
+          gradeSkipped: false,
+          commentSkipped: true,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice: 'กรอกคะแนนแล้ว (ไม่พบคนถัดไป)',
+        tone: 'success' as const,
+      });
+
+    const examProps = makeProps({
+      bank: examBank,
+      aiConfig: mcpConfig,
+      classroomStatus: makeReadyClassroomStatus({ studentKey: 'stu-1' }),
+      onFetchClassroomFiles: fetchMulti,
+      onEvaluateAi: evalMock,
+      onApplyToClassroom: applyMock,
+      autoLoopSettleMs: 10,
+    });
+
+    rerender(<GradeTab {...examProps} />);
+    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+
+    await waitFor(() => {
+      expect(applyMock).toHaveBeenCalledTimes(1);
+    });
+    expect(applyMock).toHaveBeenNthCalledWith(1, {
+      score: 8,
+      commentText: '',
+      commentFillMode: 'append',
+      autoPostComment: false,
+      autoNextStudent: true,
+    });
+
+    // Simulate Classroom advancing to Student 2
+    rerender(
+      <GradeTab
+        {...examProps}
+        resetSignal={1}
+        classroomStatus={makeReadyClassroomStatus({ studentKey: 'stu-2' })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(applyMock).toHaveBeenCalledTimes(2);
+    });
+    expect(applyMock).toHaveBeenNthCalledWith(2, {
+      score: 10,
+      commentText: '',
+      commentFillMode: 'append',
+      autoPostComment: false,
+      autoNextStudent: true,
+    });
+    expect(screen.getByTestId('action-notice')).toHaveTextContent('ตรวจต่อเนื่องครบทุกคนแล้ว');
+    expect(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ })).toBeEnabled();
+  });
 });
