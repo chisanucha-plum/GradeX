@@ -1,6 +1,14 @@
+import {
+  ATTACHMENT_LIMITS,
+  bytesToAttachment,
+  dataUrlToImageAttachment,
+} from '../ai/fileReader';
 import type {
   CaptureTabResult,
+  ClassroomFileRef,
   ClassroomStatus,
+  EvaluationAttachment,
+  FetchClassroomFilesResult,
   FillClassroomPayload,
   FillResult,
   RuntimeRequest,
@@ -13,6 +21,7 @@ const MAX_PNG_BYTES = 2 * 1024 * 1024;
 const HANDLED_REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'GET_CLASSROOM_STATUS',
   'CAPTURE_ACTIVE_TAB',
+  'FETCH_CLASSROOM_FILES',
   'FILL_CLASSROOM',
   'PING_STATUS',
 ]);
@@ -233,6 +242,194 @@ async function handleFillClassroom(
   }
 }
 
+function parseContentDispositionFilename(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const starMatch = header.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
+  if (starMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(starMatch[1].trim().replace(/^["']|["']$/g, ''));
+      const clean = decoded.split(/[\\/]/).pop()?.trim();
+      if (clean) return clean;
+    } catch {
+      // Fall through to plain filename.
+    }
+  }
+  const plainMatch = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)/i);
+  const raw = (plainMatch?.[1] ?? plainMatch?.[2] ?? '').trim();
+  const clean = raw.split(/[\\/]/).pop()?.trim();
+  return clean || undefined;
+}
+
+function buildRefDownloadUrl(ref: ClassroomFileRef): string {
+  const id = encodeURIComponent(ref.driveId);
+  const auth = ref.authuser ? `&authuser=${encodeURIComponent(ref.authuser)}` : '';
+  if (ref.kind === 'gdoc') {
+    return `https://docs.google.com/document/d/${id}/export?format=txt${auth}`;
+  }
+  if (ref.kind === 'gsheet') {
+    return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${auth}`;
+  }
+  if (ref.kind === 'gslide') {
+    return `https://docs.google.com/presentation/d/${id}/export?format=txt${auth}`;
+  }
+  return `https://drive.google.com/uc?export=download&id=${id}${auth}`;
+}
+
+function buildLh3ImageUrl(ref: ClassroomFileRef, width: number): string {
+  const id = encodeURIComponent(ref.driveId);
+  const auth = ref.authuser ? `?authuser=${encodeURIComponent(ref.authuser)}` : '';
+  return `https://lh3.googleusercontent.com/d/${id}=w${width}${auth}`;
+}
+
+function ensureFilenameExtension(name: string, kind: ClassroomFileRef['kind'], mimeType: string): string {
+  const base = name.trim() || 'classroom-file';
+  if (kind === 'gdoc' || kind === 'gslide') {
+    return /\.(?:txt|md)$/i.test(base) ? base : `${base.replace(/\.[^.]+$/, '')}.txt`;
+  }
+  if (kind === 'gsheet') {
+    return /\.csv$/i.test(base) ? base : `${base.replace(/\.[^.]+$/, '')}.csv`;
+  }
+  if (/\.[a-z0-9]{1,5}$/i.test(base)) {
+    return base;
+  }
+  if (mimeType.includes('image/jpeg')) return `${base}.jpg`;
+  if (mimeType.includes('image/webp')) return `${base}.webp`;
+  if (mimeType.includes('image/png')) return `${base}.png`;
+  if (mimeType.includes('application/pdf')) return `${base}.pdf`;
+  if (mimeType.startsWith('text/')) return `${base}.txt`;
+  return base;
+}
+
+async function downloadClassroomFileRef(
+  ref: ClassroomFileRef,
+  index: number,
+  existingCount: number,
+  fetchImpl: typeof fetch,
+): Promise<EvaluationAttachment | null> {
+  const isHtmlExpected = /\.(?:html?|xhtml)$/i.test(ref.name ?? '');
+  let response: Response | null = null;
+
+  try {
+    response = await fetchImpl(buildRefDownloadUrl(ref), {
+      method: 'GET',
+      credentials: 'include',
+    });
+  } catch {
+    response = null;
+  }
+
+  let contentType = (response?.headers.get('content-type') ?? '').toLowerCase();
+  const blockedOrHtml =
+    !response || !response.ok || (contentType.includes('text/html') && !isHtmlExpected);
+
+  if (blockedOrHtml && ref.kind === 'drive') {
+    try {
+      const retry = await fetchImpl(buildLh3ImageUrl(ref, 2400), {
+        method: 'GET',
+        credentials: 'include',
+      });
+      const retryType = (retry.headers.get('content-type') ?? '').toLowerCase();
+      if (retry.ok && retryType.startsWith('image/')) {
+        response = retry;
+        contentType = retryType;
+      } else {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  } else if (blockedOrHtml) {
+    return null;
+  }
+
+  let bytes = new Uint8Array(await response!.arrayBuffer());
+  if (bytes.byteLength === 0) return null;
+
+  if (
+    ref.kind === 'drive' &&
+    contentType.startsWith('image/') &&
+    bytes.byteLength > ATTACHMENT_LIMITS.MAX_BINARY_BYTES
+  ) {
+    try {
+      const smaller = await fetchImpl(buildLh3ImageUrl(ref, 1600), {
+        method: 'GET',
+        credentials: 'include',
+      });
+      const smallerType = (smaller.headers.get('content-type') ?? '').toLowerCase();
+      if (smaller.ok && smallerType.startsWith('image/')) {
+        bytes = new Uint8Array(await smaller.arrayBuffer());
+        contentType = smallerType;
+      }
+    } catch {
+      // Keep original bytes and let bytesToAttachment enforce limit.
+    }
+  }
+
+  const headerName = parseContentDispositionFilename(response!.headers.get('content-disposition'));
+  const rawName = headerName ?? ref.name ?? `classroom-file-${index + 1}`;
+  const name = ensureFilenameExtension(rawName, ref.kind, contentType);
+
+  try {
+    return bytesToAttachment({ name, mimeType: contentType, bytes, existingCount });
+  } catch {
+    return null;
+  }
+}
+
+async function handleFetchClassroomFiles(
+  chromeApi: ChromeLike,
+  fetchFn?: typeof fetch,
+): Promise<FetchClassroomFilesResult> {
+  const fetchImpl = fetchFn ?? fetch;
+
+  let tab: ChromeTabLike | undefined;
+  try {
+    tab = await getActiveTab(chromeApi);
+  } catch {
+    tab = undefined;
+  }
+
+  if (tab && tab.id !== undefined && isClassroomUrl(tab.url)) {
+    try {
+      const rawRefs = await chromeApi.tabs?.sendMessage(tab.id, {
+        type: 'EXTRACT_CLASSROOM_FILES',
+      });
+      const refs = Array.isArray(rawRefs) ? (rawRefs as ClassroomFileRef[]) : [];
+      const attachments: EvaluationAttachment[] = [];
+
+      for (let i = 0; i < refs.length && attachments.length < ATTACHMENT_LIMITS.MAX_COUNT; i += 1) {
+        const ref = refs[i];
+        if (!ref || typeof ref.driveId !== 'string') continue;
+        const att = await downloadClassroomFileRef(ref, i, attachments.length, fetchImpl);
+        if (att) {
+          attachments.push(att);
+        }
+      }
+
+      if (attachments.length > 0) {
+        return { ok: true, attachments, source: 'drive' };
+      }
+    } catch {
+      // Fall through to visible tab capture fallback.
+    }
+  }
+
+  const captured = await handleCaptureActiveTab(chromeApi);
+  if (!captured.ok) {
+    return { ok: false, error: captured.error };
+  }
+
+  try {
+    const att = dataUrlToImageAttachment(captured.dataUrl, undefined, 0);
+    return { ok: true, attachments: [att], source: 'capture' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : CAPTURE_UNSUPPORTED_ERROR,
+    };
+  }
+}
+
 function isHandledRuntimeRequest(message: unknown): message is RuntimeRequest {
   if (!message || typeof message !== 'object') {
     return false;
@@ -247,6 +444,7 @@ function isHandledRuntimeRequest(message: unknown): message is RuntimeRequest {
 export async function handleRuntimeRequest(
   request: RuntimeRequest,
   chromeApi?: ChromeLike,
+  fetchFn?: typeof fetch,
 ): Promise<unknown> {
   const api = resolveChromeApi(chromeApi);
   switch (request.type) {
@@ -255,6 +453,8 @@ export async function handleRuntimeRequest(
       return handleGetClassroomStatus(api);
     case 'CAPTURE_ACTIVE_TAB':
       return handleCaptureActiveTab(api);
+    case 'FETCH_CLASSROOM_FILES':
+      return handleFetchClassroomFiles(api, fetchFn);
     case 'FILL_CLASSROOM':
       return handleFillClassroom(request.payload, api);
   }

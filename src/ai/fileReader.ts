@@ -66,7 +66,7 @@ function assertAttachmentCountAvailable(existingCount: number): void {
 
 function resolveMimeType(name: string, mimeType: string, kind: AttachmentKind): string {
   const normalized = normalizeMime(mimeType);
-  if (normalized) {
+  if (normalized && normalized !== 'application/octet-stream') {
     return normalized;
   }
   if (kind === 'document') {
@@ -117,7 +117,8 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
  * `'document'` (PDF), `'text'` (source code / plain text), or `null` if unsupported.
  */
 export function classifyFileKind(name: string, mimeType: string): AttachmentKind | null {
-  const mime = normalizeMime(mimeType);
+  const rawMime = normalizeMime(mimeType);
+  const mime = rawMime === 'application/octet-stream' ? '' : rawMime;
   const ext = extractExtension(name);
 
   if (SUPPORTED_IMAGE_MIMES.has(mime) || (!mime && ext in IMAGE_EXTENSION_TO_MIME)) {
@@ -134,6 +135,56 @@ export function classifyFileKind(name: string, mimeType: string): AttachmentKind
     return 'text';
   }
   return null;
+}
+
+/**
+ * Converts raw downloaded bytes into a validated `EvaluationAttachment` using `ATTACHMENT_LIMITS`.
+ */
+export function bytesToAttachment(input: {
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  existingCount: number;
+}): EvaluationAttachment {
+  assertAttachmentCountAvailable(input.existingCount);
+
+  const kind = classifyFileKind(input.name, input.mimeType);
+  if (kind === null) {
+    throw new Error(
+      `ไม่รองรับไฟล์ประเภทนี้ (${input.name}) — รองรับเฉพาะรูปภาพ PNG/JPEG/WEBP, PDF และไฟล์โค้ด/ข้อความ`,
+    );
+  }
+
+  const mimeType = resolveMimeType(input.name, input.mimeType, kind);
+  const sizeBytes = input.bytes.byteLength;
+
+  if (kind === 'text') {
+    if (sizeBytes > ATTACHMENT_LIMITS.MAX_TEXT_BYTES) {
+      throw new Error(`ไฟล์ข้อความ "${input.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 200 KB)`);
+    }
+    const textContent = new TextDecoder('utf-8').decode(input.bytes);
+    return {
+      id: generateAttachmentId(),
+      name: input.name,
+      kind: 'text',
+      mimeType,
+      sizeBytes,
+      textContent,
+    };
+  }
+
+  if (sizeBytes > ATTACHMENT_LIMITS.MAX_BINARY_BYTES) {
+    throw new Error(`ไฟล์ "${input.name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 4 MB)`);
+  }
+
+  return {
+    id: generateAttachmentId(),
+    name: input.name,
+    kind,
+    mimeType,
+    sizeBytes,
+    base64Data: bytesToBase64(input.bytes),
+  };
 }
 
 /**

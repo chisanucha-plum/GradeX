@@ -15,6 +15,7 @@ import type {
   CommentItem,
   CommentScope,
   EvaluationAttachment,
+  FetchClassroomFilesResult,
   GradingBankData,
   ScoreMode,
   Subject,
@@ -53,6 +54,7 @@ export interface GradeTabProps {
   }) => Promise<ApplyOutcome>;
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
+  onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
   onEvaluateAi: (args: {
     subject?: Subject;
     assignment?: Assignment;
@@ -174,6 +176,7 @@ export function GradeTab({
   onApplyToClassroom,
   onCopyText,
   onCaptureTab,
+  onFetchClassroomFiles,
   onEvaluateAi,
   onOpenAiSettings,
 }: GradeTabProps) {
@@ -312,6 +315,7 @@ export function GradeTab({
   attachmentsRef.current = attachments;
 
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isFetchingFiles, setIsFetchingFiles] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [aiResult, setAiResult] = useState<AiEvaluationResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -340,6 +344,7 @@ export function GradeTab({
     evalAbortRef.current?.abort();
     evalAbortRef.current = null;
     setIsCapturing(false);
+    setIsFetchingFiles(false);
     setIsEvaluating(false);
     setIsApplying(false);
     setIsSavingQuickAdd(false);
@@ -687,12 +692,49 @@ export function GradeTab({
     setAttachmentError(null);
   };
 
+  const canAutoFetch = Boolean(classroomStatus.onClassroom && onFetchClassroomFiles);
+
   const handleEvaluate = async () => {
-    if (!isAiConfigured(aiConfig) || attachments.length === 0 || isEvaluating) {
+    if (!isAiConfigured(aiConfig) || isEvaluating || isFetchingFiles) {
       return;
     }
 
     const epoch = requestEpochRef.current;
+    let evalAttachments = attachmentsRef.current;
+
+    if (evalAttachments.length === 0) {
+      if (!canAutoFetch || !onFetchClassroomFiles) {
+        return;
+      }
+      setIsFetchingFiles(true);
+      setAttachmentError(null);
+      setAiError(null);
+      try {
+        const fetched = await onFetchClassroomFiles();
+        if (epoch !== requestEpochRef.current) {
+          return;
+        }
+        setIsFetchingFiles(false);
+        if (!fetched.ok || fetched.attachments.length === 0) {
+          setAttachmentError(
+            fetched.ok ? 'ไม่พบไฟล์งานบนหน้า Classroom' : fetched.error,
+          );
+          return;
+        }
+        appendAttachmentsWithCap(fetched.attachments);
+        evalAttachments = fetched.attachments.slice(0, ATTACHMENT_LIMITS.MAX_COUNT);
+      } catch (err) {
+        if (epoch !== requestEpochRef.current) {
+          return;
+        }
+        setIsFetchingFiles(false);
+        setAttachmentError(
+          err instanceof Error ? err.message : 'ไม่สามารถดึงไฟล์จากหน้า Classroom ได้',
+        );
+        return;
+      }
+    }
+
     evalAbortRef.current?.abort();
     const controller = new AbortController();
     evalAbortRef.current = controller;
@@ -704,7 +746,7 @@ export function GradeTab({
         subject: activeSubject,
         assignment: activeAssignment,
         activeComments,
-        attachments,
+        attachments: evalAttachments,
         signal: controller.signal,
       });
 
@@ -890,7 +932,9 @@ export function GradeTab({
           expanded={aiExpanded}
           onToggleExpanded={handleToggleAiPanel}
           attachments={attachments}
+          canAutoFetch={canAutoFetch}
           isCapturing={isCapturing}
+          isFetchingFiles={isFetchingFiles}
           isEvaluating={isEvaluating}
           aiResult={aiResult}
           aiError={aiError}

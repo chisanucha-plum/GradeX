@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ATTACHMENT_LIMITS,
+  bytesToAttachment,
   classifyFileKind,
   dataUrlToImageAttachment,
   readFileToAttachment,
@@ -151,5 +152,37 @@ describe('dataUrlToImageAttachment', () => {
       /สูงสุด\s*5/,
     );
     expect(() => dataUrlToImageAttachment('not-a-data-url')).toThrow(/ไม่ถูกต้อง/);
+  });
+});
+
+describe('bytesToAttachment', () => {
+  it('converts raw PNG bytes and UTF-8 Python bytes into EvaluationAttachment enforcing limits', () => {
+    const img = bytesToAttachment({
+      name: 'code.png',
+      mimeType: 'image/png',
+      bytes: new Uint8Array([137, 80, 78, 71]),
+      existingCount: 0,
+    });
+    expect(img).toMatchObject({
+      name: 'code.png',
+      kind: 'image',
+      mimeType: 'image/png',
+      base64Data: 'iVBORw==',
+      sizeBytes: 4,
+    });
+
+    const pyBytes = new TextEncoder().encode('print("สวัสดี")');
+    const py = bytesToAttachment({
+      name: 'midterm.py',
+      mimeType: 'application/octet-stream',
+      bytes: pyBytes,
+      existingCount: 1,
+    });
+    expect(py).toMatchObject({
+      name: 'midterm.py',
+      kind: 'text',
+      textContent: 'print("สวัสดี")',
+      sizeBytes: pyBytes.byteLength,
+    });
   });
 });

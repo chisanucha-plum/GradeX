@@ -148,10 +148,25 @@ export type CaptureTabResult =
   | { ok: true; dataUrl: string; mimeType: string }
   | { ok: false; error: string };
 
+export type ClassroomFileKind = 'drive' | 'gdoc' | 'gsheet' | 'gslide';
+
+export interface ClassroomFileRef {
+  driveId: string;
+  kind: ClassroomFileKind;
+  name?: string;
+  authuser?: string;
+}
+
+export type FetchClassroomFilesResult =
+  | { ok: true; attachments: EvaluationAttachment[]; source: 'drive' | 'capture' }
+  | { ok: false; error: string };
+
 export type RuntimeRequest =
   | { type: 'CAPTURE_ACTIVE_TAB' }
   | { type: 'GET_CLASSROOM_STATUS' }
   | { type: 'PING_STATUS' }
+  | { type: 'EXTRACT_CLASSROOM_FILES' }
+  | { type: 'FETCH_CLASSROOM_FILES' }
   | { type: 'FILL_CLASSROOM'; payload: FillClassroomPayload };
 
 export type RuntimeEvent = {

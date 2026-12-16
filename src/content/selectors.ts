@@ -1,4 +1,4 @@
-import type { ClassroomStatus } from '../core/types';
+import type { ClassroomFileKind, ClassroomFileRef, ClassroomStatus } from '../core/types';
 
 const GRADE_LABEL_TERMS = ['คะแนน', 'เกรด', 'grade', 'points', 'score'];
 const GRADE_EXCLUSION_TERMS = [
@@ -892,4 +892,190 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
     assignmentTitle,
     isLateSubmission: detectLateSubmission(doc, gradeInput, commentInput),
   };
+}
+
+const DRIVE_ID_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{15,80}$/;
+const STRICT_DATA_ID_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{20,64}$/;
+const GENERIC_FILE_LABEL_RE = /^(?:open|preview|download|view|เปิด|ดาวน์โหลด|ดูตัวอย่าง)$/i;
+const FILE_EXT_HINT_RE = /\.[a-z0-9]{1,5}\b/i;
+
+function extractAuthUser(href: string): string | undefined {
+  try {
+    const url = new URL(href);
+    const param = url.searchParams.get('authuser')?.trim();
+    if (param && /^\d+$/.test(param)) return param;
+    const pathMatch = url.pathname.match(/\/u\/(\d+)(?:\/|$)/);
+    if (pathMatch?.[1]) return pathMatch[1];
+  } catch {
+    // Ignore malformed URLs.
+  }
+  return undefined;
+}
+
+function parseDriveUrl(rawUrl: string): { driveId: string; kind: ClassroomFileKind } | null {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const host = url.hostname.toLowerCase();
+  const pathname = url.pathname;
+
+  if (host === 'docs.google.com') {
+    const docMatch = pathname.match(/^\/(?:u\/\d+\/)?(document|spreadsheets|presentation)\/d\/([^/]+)/);
+    if (docMatch && DRIVE_ID_RE.test(docMatch[2])) {
+      const kind: ClassroomFileKind =
+        docMatch[1] === 'document'
+          ? 'gdoc'
+          : docMatch[1] === 'spreadsheets'
+            ? 'gsheet'
+            : 'gslide';
+      return { driveId: docMatch[2], kind };
+    }
+    const fileMatch = pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([^/]+)/);
+    if (fileMatch && DRIVE_ID_RE.test(fileMatch[1])) {
+      return { driveId: fileMatch[1], kind: 'drive' };
+    }
+  }
+
+  if (host === 'drive.google.com') {
+    const fileMatch = pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([^/]+)/);
+    if (fileMatch && DRIVE_ID_RE.test(fileMatch[1])) {
+      return { driveId: fileMatch[1], kind: 'drive' };
+    }
+    const queryId = url.searchParams.get('id')?.trim();
+    if (queryId && DRIVE_ID_RE.test(queryId)) {
+      return { driveId: queryId, kind: 'drive' };
+    }
+  }
+
+  if (host === 'classroom.google.com' && pathname.includes('/drive')) {
+    const queryId = url.searchParams.get('id')?.trim();
+    if (queryId && DRIVE_ID_RE.test(queryId)) {
+      return { driveId: queryId, kind: 'drive' };
+    }
+  }
+
+  if (host === 'lh3.googleusercontent.com') {
+    const imgMatch = pathname.match(/^\/d\/([A-Za-z0-9_-]{15,80})(?:[=/]|$)/);
+    if (imgMatch && DRIVE_ID_RE.test(imgMatch[1])) {
+      return { driveId: imgMatch[1], kind: 'drive' };
+    }
+  }
+
+  return null;
+}
+
+function extractElementFileName(el: Element): string | undefined {
+  const candidates = [
+    el.getAttribute('title'),
+    el.getAttribute('aria-label'),
+    el.textContent,
+  ];
+  for (const raw of candidates) {
+    const text = (raw ?? '').trim().replace(/\s+/g, ' ');
+    if (text && text.length <= 160 && !GENERIC_FILE_LABEL_RE.test(text)) {
+      return text;
+    }
+  }
+  return undefined;
+}
+
+function isExcludedAttachmentElement(el: Element): boolean {
+  if (!isElementDisplayed(el)) return true;
+  if (el.closest('nav, [role="navigation"], [role="menu"]') !== null) return true;
+  if (el.closest('header [role="listbox"], [role="banner"] [role="listbox"]') !== null) return true;
+  return false;
+}
+
+/**
+ * Extracts visible student Drive/Docs file references from the active Classroom grading page DOM.
+ */
+export function extractClassroomFileRefs(
+  doc: Document,
+  href: string,
+  maxCount = 5,
+): ClassroomFileRef[] {
+  if (!isClassroomUrl(href)) return [];
+  const root = doc.body ?? doc.documentElement;
+  if (!root) return [];
+
+  const authuser = extractAuthUser(href);
+  const byId = new Map<string, ClassroomFileRef>();
+  const order: string[] = [];
+
+  const record = (driveId: string, kind: ClassroomFileKind, name?: string) => {
+    const existing = byId.get(driveId);
+    if (existing) {
+      if (!existing.name && name) existing.name = name;
+      if (existing.kind === 'drive' && kind !== 'drive') existing.kind = kind;
+      return;
+    }
+    if (order.length >= maxCount) return;
+    const ref: ClassroomFileRef = {
+      driveId,
+      kind,
+      ...(name ? { name } : {}),
+      ...(authuser !== undefined ? { authuser } : {}),
+    };
+    byId.set(driveId, ref);
+    order.push(driveId);
+  };
+
+  const candidates = Array.from(
+    root.querySelectorAll(
+      'a[href], [data-url], [data-drive-id], [data-file-id], [data-drive-resource-id], [data-attachment-drive-id], [data-id], [data-item-id], iframe[src], img[src]',
+    ),
+  );
+
+  for (const el of candidates) {
+    if (isExcludedAttachmentElement(el)) continue;
+
+    if (el.tagName === 'IFRAME' || el.tagName === 'IMG') {
+      const parsed = parseDriveUrl(el.getAttribute('src') ?? '');
+      if (parsed) {
+        const name =
+          el.tagName === 'IMG'
+            ? el.getAttribute('alt')?.trim() || undefined
+            : extractElementFileName(el);
+        record(parsed.driveId, parsed.kind, name);
+      }
+      continue;
+    }
+
+    const urlParsed =
+      parseDriveUrl(el.getAttribute('href') ?? '') ??
+      parseDriveUrl(el.getAttribute('data-url') ?? '');
+    if (urlParsed) {
+      record(urlParsed.driveId, urlParsed.kind, extractElementFileName(el));
+      continue;
+    }
+
+    const explicitId = (
+      el.getAttribute('data-drive-id') ??
+      el.getAttribute('data-file-id') ??
+      el.getAttribute('data-drive-resource-id') ??
+      el.getAttribute('data-attachment-drive-id') ??
+      ''
+    ).trim();
+    if (DRIVE_ID_RE.test(explicitId)) {
+      record(explicitId, 'drive', extractElementFileName(el));
+      continue;
+    }
+
+    if (el.closest('header, [role="banner"]') !== null) continue;
+    const dataId = (el.getAttribute('data-id') ?? el.getAttribute('data-item-id') ?? '').trim();
+    if (!STRICT_DATA_ID_RE.test(dataId)) continue;
+    const name = extractElementFileName(el);
+    const inListRole =
+      el.matches('[role="listitem"], [role="option"], [role="tab"]') ||
+      el.closest('[role="list"], [role="listbox"], [role="tablist"]') !== null;
+    if (!inListRole && !(name && FILE_EXT_HINT_RE.test(name))) continue;
+    record(dataId, 'drive', name);
+  }
+
+  return order.map((id) => byId.get(id)!);
 }

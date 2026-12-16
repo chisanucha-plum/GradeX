@@ -1,6 +1,7 @@
 import type {
   CaptureTabResult,
   ClassroomStatus,
+  FetchClassroomFilesResult,
   FillClassroomPayload,
   FillResult,
   RuntimeEvent,
@@ -229,6 +230,20 @@ export async function captureActiveTabScreenshot(
     const response = await runtimeSender({ type: 'CAPTURE_ACTIVE_TAB' });
     if (response && typeof response === 'object' && 'ok' in response) {
       return response as CaptureTabResult;
+    }
+    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
+  } catch {
+    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
+  }
+}
+
+export async function fetchClassroomFiles(
+  runtimeSender: RuntimeSender = sendRuntimeMessage,
+): Promise<FetchClassroomFilesResult> {
+  try {
+    const response = await runtimeSender({ type: 'FETCH_CLASSROOM_FILES' });
+    if (response && typeof response === 'object' && 'ok' in response) {
+      return response as FetchClassroomFilesResult;
     }
     return { ok: false, error: CAPTURE_FALLBACK_ERROR };
   } catch {

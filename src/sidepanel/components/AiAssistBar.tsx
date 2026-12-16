@@ -13,7 +13,9 @@ interface AiAssistBarProps {
   expanded?: boolean;
   onToggleExpanded?: (next: boolean) => void;
   attachments: EvaluationAttachment[];
+  canAutoFetch?: boolean;
   isCapturing?: boolean;
+  isFetchingFiles?: boolean;
   isEvaluating: boolean;
   aiResult: AiEvaluationResult | null;
   aiError: string | null;
@@ -88,7 +90,9 @@ export function AiAssistBar({
   expanded,
   onToggleExpanded,
   attachments,
+  canAutoFetch = false,
   isCapturing = false,
+  isFetchingFiles = false,
   isEvaluating,
   aiResult,
   aiError,
@@ -175,7 +179,7 @@ export function AiAssistBar({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={isCapturing || isEvaluating || atMaxAttachments}
+              disabled={isCapturing || isFetchingFiles || isEvaluating || atMaxAttachments}
               onClick={() => void onCaptureTab()}
             >
               {isCapturing ? 'กำลังแคปหน้าจอ...' : 'แคปหน้าจอแท็บนี้'}
@@ -183,7 +187,7 @@ export function AiAssistBar({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={isEvaluating || atMaxAttachments}
+              disabled={isFetchingFiles || isEvaluating || atMaxAttachments}
               onClick={() => fileInputRef.current?.click()}
             >
               แนบไฟล์ / รูป
@@ -276,16 +280,23 @@ export function AiAssistBar({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!configured || attachments.length === 0 || isEvaluating}
+            disabled={
+              !configured ||
+              isEvaluating ||
+              isFetchingFiles ||
+              (attachments.length === 0 && !canAutoFetch)
+            }
             onClick={() => void onEvaluate()}
           >
-            {aiConfig.provider === 'mcp'
-              ? isEvaluating
-                ? 'รอผลจาก Antigravity (พิมพ์ "ตรวจ")...'
-                : 'ส่งให้ Antigravity ประเมิน'
-              : isEvaluating
-                ? 'กำลังให้ AI ประเมิน...'
-                : 'ให้ AI ประเมิน'}
+            {isFetchingFiles
+              ? 'กำลังดึงไฟล์จาก Classroom...'
+              : aiConfig.provider === 'mcp'
+                ? isEvaluating
+                  ? 'รอผลจาก Antigravity (พิมพ์ "ตรวจ")...'
+                  : 'ส่งให้ Antigravity ประเมิน'
+                : isEvaluating
+                  ? 'กำลังให้ AI ประเมิน...'
+                  : 'ให้ AI ประเมิน'}
           </button>
 
           {aiError ? (

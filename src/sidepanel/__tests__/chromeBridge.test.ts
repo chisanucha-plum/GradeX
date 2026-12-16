@@ -9,6 +9,7 @@ import type {
 import {
   applyToClassroomWithFallback,
   captureActiveTabScreenshot,
+  fetchClassroomFiles,
   getClassroomStatus,
   subscribeClassroomUpdates,
 } from '../chromeBridge';
@@ -617,6 +618,31 @@ describe('chromeBridge', () => {
       );
       expect(unpostedGuard.tone).toBe('warning');
       expect(unpostedGuard.notice).toBe('กรอกแล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)');
+    });
+  });
+
+  describe('fetchClassroomFiles', () => {
+    it('forwards FETCH_CLASSROOM_FILES and returns fallback error on rejection', async () => {
+      const okPayload = {
+        ok: true as const,
+        source: 'drive' as const,
+        attachments: [
+          {
+            id: 'att-1',
+            name: 'code.png',
+            kind: 'image' as const,
+            mimeType: 'image/png',
+            sizeBytes: 12,
+            base64Data: 'AAAA',
+          },
+        ],
+      };
+      const sender = vi.fn().mockResolvedValue(okPayload);
+      expect(await fetchClassroomFiles(sender)).toEqual(okPayload);
+      expect(sender).toHaveBeenCalledWith({ type: 'FETCH_CLASSROOM_FILES' });
+
+      const failed = await fetchClassroomFiles(vi.fn().mockRejectedValue(new Error('offline')));
+      expect(failed.ok).toBe(false);
     });
   });
 });

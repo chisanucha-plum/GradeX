@@ -4,6 +4,7 @@ import {
   detectLateSubmission,
   detectMaxScore,
   detectStudentKey,
+  extractClassroomFileRefs,
   findGradeInput,
   findNextStudentButton,
   findPrivateCommentInput,
@@ -1172,5 +1173,99 @@ describe('Next student navigation & autoNextStudent', () => {
       expect.objectContaining({ gradeFilled: true, movedToNextStudent: true }),
     );
     expect(nextClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
+  it('extracts Drive files, preview iframes, Google Docs, and data-drive-id cards with authuser while deduplicating and ignoring avatars/nav/numeric IDs', () => {
+    const doc = createDoc(`
+      <nav>
+        <a href="https://drive.google.com/file/d/1NavShouldBeIgnoredABCDEFG12345/view">nav-file.png</a>
+      </nav>
+      <header>
+        <img src="https://lh3.googleusercontent.com/a/ACg8ocAvatarShouldIgnore123456=s32" alt="avatar" />
+      </header>
+      <main>
+        <iframe src="https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz11/preview?authuser=1"></iframe>
+      </main>
+      <aside>
+        <div role="list">
+          <div role="listitem" data-id="98765432109876543210">Numeric ID not Drive</div>
+          <a href="https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz11/view?usp=drive_web">code_main.png</a>
+          <div data-drive-id="1OutputImageDriveIdABCDEFG22" title="output_result.png">output_result.png</div>
+          <a href="https://docs.google.com/document/d/1GoogleDocReportIdABCDEFG33/edit">report.docx</a>
+          <div role="option" data-id="1PythonSourceDriveIdABCDEF44">midterm.py</div>
+          <a href="https://drive.google.com/open?id=1HiddenFileShouldIgnoreABC55" style="display: none">hidden.png</a>
+        </div>
+      </aside>
+    `);
+
+    const refs = extractClassroomFileRefs(
+      doc,
+      'https://classroom.google.com/u/1/g/tg/C123/A456/stu1',
+    );
+
+    expect(refs).toEqual([
+      {
+        driveId: '1AbCdEfGhIjKlMnOpQrStUvWxYz11',
+        kind: 'drive',
+        name: 'code_main.png',
+        authuser: '1',
+      },
+      {
+        driveId: '1OutputImageDriveIdABCDEFG22',
+        kind: 'drive',
+        name: 'output_result.png',
+        authuser: '1',
+      },
+      {
+        driveId: '1GoogleDocReportIdABCDEFG33',
+        kind: 'gdoc',
+        name: 'report.docx',
+        authuser: '1',
+      },
+      {
+        driveId: '1PythonSourceDriveIdABCDEF44',
+        kind: 'drive',
+        name: 'midterm.py',
+        authuser: '1',
+      },
+    ]);
+  });
+
+  it('caps extracted refs at 5 and handles EXTRACT_CLASSROOM_FILES in initClassroomContentScript', () => {
+    const links = Array.from({ length: 7 }, (_, i) =>
+      `<a href="https://drive.google.com/file/d/1DriveFileIdNumber000000000${i}X/view">file-${i + 1}.png</a>`,
+    ).join('');
+    const doc = createDoc(`<aside>${links}</aside>`);
+
+    let handler!: (
+      message: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (res: unknown) => void,
+    ) => boolean | void;
+
+    const controller = initClassroomContentScript({
+      doc,
+      win: window,
+      getHref: () => 'https://classroom.google.com/c/1/a/2/submissions/s1?authuser=2',
+      onMessageAddListener: (fn) => {
+        handler = fn;
+      },
+      sendMessage: vi.fn(),
+    });
+
+    let received: unknown;
+    handler({ type: 'EXTRACT_CLASSROOM_FILES' }, {}, (res) => {
+      received = res;
+    });
+    controller.cleanup();
+
+    expect(Array.isArray(received)).toBe(true);
+    expect(received as unknown[]).toHaveLength(5);
+    expect((received as Array<{ driveId: string; authuser?: string }>)[0]).toMatchObject({
+      driveId: '1DriveFileIdNumber0000000000X',
+      authuser: '2',
+    });
   });
 });

@@ -7,7 +7,9 @@
   "host_permissions": [
     "https://classroom.google.com/*",
     "https://drive.google.com/*",
+    "https://drive.usercontent.google.com/*",
     "https://docs.google.com/*",
+    "https://*.googleusercontent.com/*",
     "https://generativelanguage.googleapis.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"

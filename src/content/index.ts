@@ -1,6 +1,6 @@
 import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
-import { inspectClassroomPage } from './selectors';
+import { extractClassroomFileRefs, inspectClassroomPage } from './selectors';
 
 interface ContentScriptOptions {
   doc?: Document;
@@ -83,6 +83,10 @@ export function initClassroomContentScript(
     }
     if (message.type === 'PING_STATUS') {
       sendResponse(inspectClassroomPage(doc, getHref()));
+      return;
+    }
+    if (message.type === 'EXTRACT_CLASSROOM_FILES') {
+      sendResponse(extractClassroomFileRefs(doc, getHref()));
       return;
     }
     if (message.type === 'FILL_CLASSROOM') {

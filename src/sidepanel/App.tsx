@@ -14,12 +14,14 @@ import type {
   CaptureTabResult,
   ClassroomStatus,
   CommentItem,
+  FetchClassroomFilesResult,
   FillClassroomPayload,
   GradingBankData,
 } from '../core/types';
 import {
   applyToClassroomWithFallback,
   captureActiveTabScreenshot,
+  fetchClassroomFiles,
   getClassroomStatus,
   subscribeClassroomUpdates,
   type ApplyOutcome,
@@ -32,6 +34,7 @@ type AppTab = 'grade' | 'manage';
 export interface AppBridge {
   getClassroomStatus: () => Promise<ClassroomStatus>;
   captureActiveTabScreenshot: () => Promise<CaptureTabResult>;
+  fetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
   applyToClassroomWithFallback: (payload: FillClassroomPayload) => Promise<ApplyOutcome>;
   subscribeClassroomUpdates: (handler: (status: ClassroomStatus) => void) => () => void;
   copyText?: (text: string) => Promise<boolean>;
@@ -68,6 +71,7 @@ async function writeClipboardText(text: string): Promise<boolean> {
 const defaultBridge: AppBridge = {
   getClassroomStatus: () => getClassroomStatus(),
   captureActiveTabScreenshot: () => captureActiveTabScreenshot(),
+  fetchClassroomFiles: () => fetchClassroomFiles(),
   applyToClassroomWithFallback: (payload) => applyToClassroomWithFallback(payload),
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
   copyText: writeClipboardText,
@@ -464,6 +468,9 @@ export function App({
               onApplyToClassroom={(payload) => bridge.applyToClassroomWithFallback(payload)}
               onCopyText={handleCopyText}
               onCaptureTab={() => bridge.captureActiveTabScreenshot()}
+              onFetchClassroomFiles={
+                bridge.fetchClassroomFiles ? () => bridge.fetchClassroomFiles!() : undefined
+              }
               onEvaluateAi={(args) =>
                 evaluateAi({
                   config: aiConfigRef.current,

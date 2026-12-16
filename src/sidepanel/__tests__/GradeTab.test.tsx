@@ -8,6 +8,7 @@ import type {
   CaptureTabResult,
   ClassroomStatus,
   CommentItem,
+  FetchClassroomFilesResult,
   GradingBankData,
 } from '../../core/types';
 import type { ApplyOutcome } from '../chromeBridge';
@@ -1100,5 +1101,123 @@ describe('GradeTab', () => {
       await Promise.resolve();
     });
     expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).not.toBeChecked();
+  });
+
+  it('auto-fetches Classroom files in 1 click when attachments are empty on Classroom, and guards against student switch mid-fetch', async () => {
+    const user = userEvent.setup();
+    const fetchedAttachments = [
+      {
+        id: 'att-drive-1',
+        name: 'code.png',
+        kind: 'image' as const,
+        mimeType: 'image/png',
+        sizeBytes: 120,
+        base64Data: 'AAAA',
+      },
+      {
+        id: 'att-drive-2',
+        name: 'output.png',
+        kind: 'image' as const,
+        mimeType: 'image/png',
+        sizeBytes: 140,
+        base64Data: 'BBBB',
+      },
+    ];
+    const onFetchClassroomFiles = vi
+      .fn<() => Promise<FetchClassroomFilesResult>>()
+      .mockResolvedValue({ ok: true, source: 'drive', attachments: fetchedAttachments });
+    const onEvaluateAi = vi.fn().mockResolvedValue({
+      selectedCommentIds: ['cmt-assign-no-for'],
+      summary: 'ตรวจครบ 2 ภาพแล้ว',
+    });
+
+    const mcpConfig: AiConfig = {
+      ...createDefaultAiConfig(),
+      provider: 'mcp',
+    };
+
+    const { rerender } = render(
+      <GradeTab
+        {...makeProps({
+          aiConfig: mcpConfig,
+          onFetchClassroomFiles,
+          onEvaluateAi,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    const sendBtn = screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' });
+    expect(sendBtn).toBeEnabled();
+
+    await user.click(sendBtn);
+
+    await waitFor(() => {
+      expect(onFetchClassroomFiles).toHaveBeenCalledTimes(1);
+      expect(onEvaluateAi).toHaveBeenCalledTimes(1);
+    });
+    expect(onEvaluateAi.mock.calls[0][0].attachments).toEqual(fetchedAttachments);
+    expect(screen.getByText('code.png')).toBeInTheDocument();
+    expect(screen.getByText('output.png')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
+
+    // Off-Classroom with empty attachments keeps button disabled
+    rerender(
+      <GradeTab
+        {...makeProps({
+          aiConfig: mcpConfig,
+          resetSignal: 1,
+          classroomStatus: makeReadyClassroomStatus({ onClassroom: false }),
+          onFetchClassroomFiles,
+          onEvaluateAi,
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeDisabled();
+
+    // Switching student mid-fetch discards stale files and does NOT call onEvaluateAi
+    let resolveSlowFetch!: (res: FetchClassroomFilesResult) => void;
+    const slowFetch = vi.fn(
+      () =>
+        new Promise<FetchClassroomFilesResult>((resolve) => {
+          resolveSlowFetch = resolve;
+        }),
+    );
+    const evalSpy2 = vi.fn();
+
+    rerender(
+      <GradeTab
+        {...makeProps({
+          aiConfig: mcpConfig,
+          resetSignal: 2,
+          classroomStatus: makeReadyClassroomStatus({ onClassroom: true, studentKey: 'stu-slow' }),
+          onFetchClassroomFiles: slowFetch,
+          onEvaluateAi: evalSpy2,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    expect(screen.getByRole('button', { name: /กำลังดึงไฟล์จาก Classroom/ })).toBeDisabled();
+
+    rerender(
+      <GradeTab
+        {...makeProps({
+          aiConfig: mcpConfig,
+          resetSignal: 3,
+          classroomStatus: makeReadyClassroomStatus({ onClassroom: true, studentKey: 'stu-next' }),
+          onFetchClassroomFiles: slowFetch,
+          onEvaluateAi: evalSpy2,
+        })}
+      />,
+    );
+
+    await act(async () => {
+      resolveSlowFetch({ ok: true, source: 'drive', attachments: fetchedAttachments });
+      await Promise.resolve();
+    });
+
+    expect(evalSpy2).not.toHaveBeenCalled();
+    expect(screen.queryByText('code.png')).not.toBeInTheDocument();
   });
 });
