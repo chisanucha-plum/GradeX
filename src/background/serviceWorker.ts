@@ -376,56 +376,65 @@ async function downloadClassroomFileRef(
   }
 }
 
+const activeFileFetchByApi = new WeakMap<ChromeLike, number>();
+
 async function handleFetchClassroomFiles(
   chromeApi: ChromeLike,
   fetchFn?: typeof fetch,
 ): Promise<FetchClassroomFilesResult> {
   const fetchImpl = fetchFn ?? fetch;
-
-  let tab: ChromeTabLike | undefined;
+  activeFileFetchByApi.set(chromeApi, (activeFileFetchByApi.get(chromeApi) ?? 0) + 1);
   try {
-    tab = await getActiveTab(chromeApi);
-  } catch {
-    tab = undefined;
-  }
-
-  if (tab && tab.id !== undefined && isClassroomUrl(tab.url)) {
+    let tab: ChromeTabLike | undefined;
     try {
-      const rawRefs = await chromeApi.tabs?.sendMessage(tab.id, {
-        type: 'EXTRACT_CLASSROOM_FILES',
-      });
-      const refs = Array.isArray(rawRefs)
-        ? (rawRefs as ClassroomFileRef[])
-            .filter((r): r is ClassroomFileRef => Boolean(r && typeof r.driveId === 'string'))
-            .slice(0, ATTACHMENT_LIMITS.MAX_COUNT)
-        : [];
-
-      const downloaded = await Promise.all(
-        refs.map((ref, idx) => downloadClassroomFileRef(ref, idx, idx, fetchImpl)),
-      );
-      const attachments = downloaded.filter((att): att is EvaluationAttachment => att !== null);
-
-      if (attachments.length > 0) {
-        return { ok: true, attachments, source: 'drive' };
-      }
+      tab = await getActiveTab(chromeApi);
     } catch {
-      // Fall through to visible tab capture fallback.
+      tab = undefined;
     }
-  }
 
-  const captured = await handleCaptureActiveTab(chromeApi);
-  if (!captured.ok) {
-    return { ok: false, error: captured.error };
-  }
+    if (tab && tab.id !== undefined && isClassroomUrl(tab.url)) {
+      try {
+        const rawRefs = await chromeApi.tabs?.sendMessage(tab.id, {
+          type: 'EXTRACT_CLASSROOM_FILES',
+        });
+        const refs = Array.isArray(rawRefs)
+          ? (rawRefs as ClassroomFileRef[])
+              .filter((r): r is ClassroomFileRef => Boolean(r && typeof r.driveId === 'string'))
+              .slice(0, ATTACHMENT_LIMITS.MAX_COUNT)
+          : [];
 
-  try {
-    const att = dataUrlToImageAttachment(captured.dataUrl, undefined, 0);
-    return { ok: true, attachments: [att], source: 'capture' };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : CAPTURE_UNSUPPORTED_ERROR,
-    };
+        const downloaded = await Promise.all(
+          refs.map((ref, idx) => downloadClassroomFileRef(ref, idx, idx, fetchImpl)),
+        );
+        const attachments = downloaded.filter((att): att is EvaluationAttachment => att !== null);
+
+        if (attachments.length > 0) {
+          return { ok: true, attachments, source: 'drive' };
+        }
+      } catch {
+        // Fall through to visible tab capture fallback.
+      }
+    }
+
+    const captured = await handleCaptureActiveTab(chromeApi);
+    if (!captured.ok) {
+      return { ok: false, error: captured.error };
+    }
+
+    try {
+      const att = dataUrlToImageAttachment(captured.dataUrl, undefined, 0);
+      return { ok: true, attachments: [att], source: 'capture' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : CAPTURE_UNSUPPORTED_ERROR,
+      };
+    }
+  } finally {
+    activeFileFetchByApi.set(
+      chromeApi,
+      Math.max(0, (activeFileFetchByApi.get(chromeApi) ?? 1) - 1),
+    );
   }
 }
 
@@ -538,6 +547,9 @@ export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
   });
 
   api.tabs?.onUpdated?.addListener((_tabId, changeInfo, tab) => {
+    if ((activeFileFetchByApi.get(api) ?? 0) > 0) {
+      return;
+    }
     if (
       tab?.active === true &&
       (changeInfo?.status === 'complete' || typeof changeInfo?.url === 'string')

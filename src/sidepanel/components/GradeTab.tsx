@@ -778,6 +778,9 @@ export function GradeTab({
       try {
         const fetched = await onFetchClassroomFiles();
         if (epoch !== requestEpochRef.current) {
+          if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+            stopAutoLoop();
+          }
           return;
         }
         setIsFetchingFiles(false);
@@ -791,6 +794,9 @@ export function GradeTab({
         evalAttachments = fetched.attachments.slice(0, ATTACHMENT_LIMITS.MAX_COUNT);
       } catch (err) {
         if (epoch !== requestEpochRef.current) {
+          if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+            stopAutoLoop();
+          }
           return;
         }
         setIsFetchingFiles(false);
@@ -817,6 +823,9 @@ export function GradeTab({
       });
 
       if (epoch !== requestEpochRef.current) {
+        if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+          stopAutoLoop();
+        }
         return;
       }
 
@@ -908,6 +917,9 @@ export function GradeTab({
       }
     } catch (err) {
       if (epoch !== requestEpochRef.current) {
+        if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+          stopAutoLoop();
+        }
         return;
       }
       const msg = err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้';

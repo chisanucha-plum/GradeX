@@ -1388,4 +1388,70 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
       { driveId: driveIds[2], kind: 'drive', name: 'กลางภา3.PNG', authuser: '0' },
     ]);
   });
+
+  it('suppresses CLASSROOM_STATE_UPDATED and keeps PING_STATUS studentKey stable when clicking attachment cards changes URL during EXTRACT_CLASSROOM_FILES', async () => {
+    const driveIds = ['1StableTestDriveIdAAA11', '1StableTestDriveIdBBB22'];
+    let currentHref = 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=1';
+    const doc = createDoc(`
+      <header><button aria-haspopup="listbox">Atipat Aissara</button></header>
+      <main><iframe id="pv" src="https://drive.google.com/file/d/${driveIds[0]}/preview"></iframe></main>
+      <aside>
+        <ul>
+          <li role="option" aria-selected="true" data-attachment-id="101">กลางภา1.PNG</li>
+          <li role="option" aria-selected="false" data-attachment-id="102">กลางภา2.PNG</li>
+        </ul>
+        <input aria-label="Enter grade" /><span>/10</span>
+      </aside>
+    `);
+
+    const pv = doc.getElementById('pv') as HTMLIFrameElement;
+    const items = Array.from(doc.querySelectorAll('li[data-attachment-id]')) as HTMLElement[];
+    items.forEach((item, idx) => {
+      item.addEventListener('click', () => {
+        items.forEach((el, i) => el.setAttribute('aria-selected', String(i === idx)));
+        currentHref = `https://classroom.google.com/u/0/g/tg/C1/A2/sub1?att=${idx + 1}`;
+        setTimeout(() => {
+          pv.setAttribute('src', `https://drive.google.com/file/d/${driveIds[idx]}/preview`);
+        }, 10);
+      });
+    });
+
+    let handler!: (
+      message: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (res: unknown) => void,
+    ) => boolean | void;
+    const sendMessage = vi.fn();
+    const controller = initClassroomContentScript({
+      doc,
+      win: window,
+      getHref: () => currentHref,
+      debounceMs: 5,
+      urlPollMs: 5,
+      onMessageAddListener: (fn) => {
+        handler = fn;
+      },
+      sendMessage,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    let midCyclePing: unknown;
+    const refs = await new Promise<unknown>((resolve) => {
+      const keepAlive = handler({ type: 'EXTRACT_CLASSROOM_FILES' }, {}, resolve);
+      expect(keepAlive).toBe(true);
+      // Ping while mid-cycle on ?att=2 -> must still report ?att=1 stable studentKey
+      handler({ type: 'PING_STATUS' }, {}, (res) => {
+        midCyclePing = res;
+      });
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+    controller.cleanup();
+
+    expect(refs).toHaveLength(2);
+    expect((midCyclePing as { studentKey: string }).studentKey).toContain('?att=1');
+    // Zero extra CLASSROOM_STATE_UPDATED broadcasts triggered during attachment cycling
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
 });

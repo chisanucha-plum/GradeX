@@ -82,12 +82,19 @@ export function initClassroomContentScript(
       return undefined;
     });
 
+  let lastHref = getHref();
+  const initialStatus = inspectClassroomPage(doc, lastHref);
+  let lastStableStatus = initialStatus;
+  let lastStatusKey = serializeStatus(initialStatus);
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let isCollectingFiles = false;
+
   addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== 'object') {
       return;
     }
     if (message.type === 'PING_STATUS') {
-      sendResponse(inspectClassroomPage(doc, getHref()));
+      sendResponse(isCollectingFiles ? lastStableStatus : inspectClassroomPage(doc, getHref()));
       return;
     }
     if (message.type === 'EXTRACT_CLASSROOM_FILES') {
@@ -98,7 +105,21 @@ export function initClassroomContentScript(
         sendResponse(initial);
         return;
       }
-      void collectClassroomFileRefs(doc, href).then(sendResponse, () => sendResponse(initial));
+      isCollectingFiles = true;
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      void collectClassroomFileRefs(doc, href)
+        .then(sendResponse, () => sendResponse(initial))
+        .finally(() => {
+          isCollectingFiles = false;
+          lastHref = getHref();
+          if (debounceTimer !== null) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+          }
+        });
       return true;
     }
     if (message.type === 'FILL_CLASSROOM') {
@@ -123,25 +144,24 @@ export function initClassroomContentScript(
     }
   });
 
-  let lastHref = getHref();
-  const initialStatus = inspectClassroomPage(doc, lastHref);
-  let lastStatusKey = serializeStatus(initialStatus);
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   emitRuntimeEvent(sendMessage, initialStatus);
 
   const flushStatusCheck = () => {
     debounceTimer = null;
+    if (isCollectingFiles) return;
     const href = getHref();
     lastHref = href;
     const nextStatus = inspectClassroomPage(doc, href);
     const nextKey = serializeStatus(nextStatus);
     if (nextKey !== lastStatusKey) {
+      lastStableStatus = nextStatus;
       lastStatusKey = nextKey;
       emitRuntimeEvent(sendMessage, nextStatus);
     }
   };
 
   const scheduleCheck = () => {
+    if (isCollectingFiles) return;
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
     }
