@@ -129,9 +129,9 @@ describe('readFileToAttachment', () => {
     await expect(readFileToAttachment(zipFile, 0)).rejects.toThrow(/ไม่รองรับ/);
   });
 
-  it('rejects when existingCount >= 5 with a clear Thai count-limit message', async () => {
+  it('rejects when existingCount >= 10 with a clear Thai count-limit message', async () => {
     const file = makeFile('print(1)', 'a.py', 'text/x-python');
-    await expect(readFileToAttachment(file, 5)).rejects.toThrow(/สูงสุด\s*5/);
+    await expect(readFileToAttachment(file, 10)).rejects.toThrow(/สูงสุด\s*10/);
   });
 });
 
@@ -147,9 +147,9 @@ describe('dataUrlToImageAttachment', () => {
     expect(att.sizeBytes).toBe(3);
   });
 
-  it('rejects when existingCount >= 5 or dataUrl is invalid', () => {
-    expect(() => dataUrlToImageAttachment('data:image/png;base64,AAAA', 'tab.png', 5)).toThrow(
-      /สูงสุด\s*5/,
+  it('rejects when existingCount >= 10 or dataUrl is invalid', () => {
+    expect(() => dataUrlToImageAttachment('data:image/png;base64,AAAA', 'tab.png', 10)).toThrow(
+      /สูงสุด\s*10/,
     );
     expect(() => dataUrlToImageAttachment('not-a-data-url')).toThrow(/ไม่ถูกต้อง/);
   });

@@ -997,7 +997,7 @@ function isExcludedAttachmentElement(el: Element): boolean {
 export function extractClassroomFileRefs(
   doc: Document,
   href: string,
-  maxCount = 5,
+  maxCount = 10,
 ): ClassroomFileRef[] {
   if (!isClassroomUrl(href)) return [];
   const root = doc.body ?? doc.documentElement;
@@ -1078,4 +1078,163 @@ export function extractClassroomFileRefs(
   }
 
   return order.map((id) => byId.get(id)!);
+}
+
+const ATTACHMENT_CARD_EXCLUSIONS = [
+  'return',
+  'ส่งคืน',
+  'post',
+  'โพสต์',
+  'history',
+  'ประวัติ',
+  'comment bank',
+  'คลังความคิดเห็น',
+  'private comment',
+  'ความคิดเห็นส่วนตัว',
+  'grade',
+  'คะแนน',
+  'close',
+  'ปิด',
+  'collapse',
+  'ซ่อน',
+  'expand',
+  'ขยาย',
+  'help',
+  'ช่วยเหลือ',
+  'more option',
+  'ตัวเลือกเพิ่มเติม',
+];
+
+function findGradingSidebarRoot(doc: Document, gradeInput: HTMLInputElement): Element {
+  let root: Element = gradeInput.parentElement ?? gradeInput;
+  let cur: Element | null = root.parentElement;
+  for (let depth = 0; depth < 6 && cur && cur !== doc.body && cur !== doc.documentElement; depth += 1) {
+    if (cur.querySelector('main, header, [role="banner"], nav, [role="navigation"], iframe')) {
+      break;
+    }
+    root = cur;
+    cur = cur.parentElement;
+  }
+  return root;
+}
+
+/**
+ * Finds the sibling attachment cards listed above the Grade box in Classroom's right sidebar.
+ * Returns empty array if fewer than 2 cards exist (single-file pages need zero clicks).
+ */
+export function findClassroomAttachmentCards(doc: Document): HTMLElement[] {
+  const gradeInput = findGradeInput(doc);
+  if (!gradeInput) return [];
+
+  const sidebar = findGradingSidebarRoot(doc, gradeInput);
+  const raw = Array.from(
+    sidebar.querySelectorAll('button, [role="option"], [role="tab"], [role="button"], a[href], [tabindex="0"]'),
+  ).filter((el): el is HTMLElement => {
+    if (isExcludedAttachmentElement(el)) return false;
+    if (el.contains(gradeInput) || el.querySelector('input, textarea, [contenteditable]')) return false;
+    if (!(el.compareDocumentPosition(gradeInput) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+    const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+    if (text.length < 2 || text.length > 160) return false;
+    return !includesAnyTerm(getButtonLabelBundle(el), ATTACHMENT_CARD_EXCLUSIONS);
+  });
+
+  const topLevel = raw.filter((el) => !raw.some((other) => other !== el && other.contains(el)));
+  const groups = new Map<Element, HTMLElement[]>();
+  for (const el of topLevel) {
+    const parent = el.parentElement;
+    if (!parent) continue;
+    const container =
+      (parent.tagName === 'LI' || parent.getAttribute('role') === 'listitem') && parent.parentElement
+        ? parent.parentElement
+        : parent;
+    const list = groups.get(container) ?? [];
+    list.push(el);
+    groups.set(container, list);
+  }
+
+  let best: HTMLElement[] = [];
+  for (const list of groups.values()) {
+    if (list.length >= 2 && list.length >= best.length) {
+      best = list;
+    }
+  }
+  return best;
+}
+
+function isCardSelected(el: HTMLElement): boolean {
+  return (
+    el.getAttribute('aria-selected') === 'true' ||
+    el.getAttribute('aria-checked') === 'true' ||
+    (el.hasAttribute('aria-current') && el.getAttribute('aria-current') !== 'false')
+  );
+}
+
+// shortcut: caps at 10 files and 1.2s per preview switch; raise if students submit >10 files or on very slow networks.
+export async function collectClassroomFileRefs(
+  doc: Document,
+  href: string,
+  options: { maxCount?: number; perCardTimeoutMs?: number; pollIntervalMs?: number } = {},
+): Promise<ClassroomFileRef[]> {
+  const maxCount = options.maxCount ?? 10;
+  const perCardTimeoutMs = options.perCardTimeoutMs ?? 1200;
+  const pollIntervalMs = options.pollIntervalMs ?? 50;
+
+  const initial = extractClassroomFileRefs(doc, href, maxCount);
+  const cards = findClassroomAttachmentCards(doc);
+  if (cards.length < 2 || initial.length >= cards.length || initial.length >= maxCount) {
+    return initial;
+  }
+
+  const collected = new Map<string, ClassroomFileRef>();
+  const order: string[] = [];
+  const addRef = (ref: ClassroomFileRef, fallbackName?: string) => {
+    const existing = collected.get(ref.driveId);
+    if (existing) {
+      if (!existing.name && (ref.name || fallbackName)) {
+        existing.name = ref.name ?? fallbackName;
+      }
+      return false;
+    }
+    if (order.length >= maxCount) return false;
+    collected.set(ref.driveId, {
+      ...ref,
+      ...(ref.name || fallbackName ? { name: ref.name ?? fallbackName } : {}),
+    });
+    order.push(ref.driveId);
+    return true;
+  };
+
+  const selectedIndex = cards.findIndex(isCardSelected);
+  const initialIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  const initialCard = cards[initialIndex];
+  const initialCardName = extractElementFileName(initialCard);
+  for (const ref of initial) {
+    addRef(ref, initial.length === 1 ? initialCardName : undefined);
+  }
+
+  const hadInitialRef = order.length > 0;
+  for (let i = 0; i < cards.length && order.length < maxCount; i += 1) {
+    if (i === initialIndex && hadInitialRef) continue;
+    const card = cards[i];
+    const cardName = extractElementFileName(card);
+    card.click();
+
+    const deadline = Date.now() + perCardTimeoutMs;
+    while (Date.now() <= deadline) {
+      let foundNew = false;
+      for (const ref of extractClassroomFileRefs(doc, href, maxCount)) {
+        if (addRef(ref, cardName)) {
+          foundNew = true;
+        }
+      }
+      if (foundNew) break;
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+    }
+  }
+
+  if (initialCard && !isCardSelected(initialCard)) {
+    initialCard.click();
+  }
+
+  return order.map((id) => collected.get(id)!);
 }

@@ -734,7 +734,7 @@ describe('GradeTab', () => {
     );
   });
 
-  it('keeps attachment count accurate after removal + capture and never exceeds 5 on concurrent capture/paste', async () => {
+  it('keeps attachment count accurate after removal + capture and never exceeds 10 on concurrent capture/paste', async () => {
     const user = userEvent.setup();
     let resolveCapture!: (value: CaptureTabResult) => void;
     const onCaptureTab = vi
@@ -756,20 +756,20 @@ describe('GradeTab', () => {
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
 
-    // Upload 4 files first (count = 4)
+    // Upload 9 files first (count = 9)
     const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
-    const files = [1, 2, 3, 4].map(
-      (n) => new File([`print(${n})`], `file${n}.py`, { type: 'text/x-python' }),
+    const files = Array.from({ length: 9 }, (_, idx) =>
+      new File([`print(${idx + 1})`], `file${idx + 1}.py`, { type: 'text/x-python' }),
     );
     await user.upload(fileInput, files);
-    await screen.findByTestId('attachment-chip-3');
+    await screen.findByTestId('attachment-chip-8');
 
-    // Start tab capture while count is 4
+    // Start tab capture while count is 9
     await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
     expect(screen.getByRole('button', { name: 'กำลังแคปหน้าจอ...' })).toBeDisabled();
 
-    // While capture is in-flight, paste a 5th image -> count reaches 5
-    const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'paste5.png', {
+    // While capture is in-flight, paste a 10th image -> count reaches 10
+    const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'paste10.png', {
       type: 'image/png',
     });
     fireEvent.paste(screen.getByTestId('ai-assist-section'), {
@@ -778,9 +778,9 @@ describe('GradeTab', () => {
         files: [pasteFile],
       },
     });
-    await screen.findByText('paste5.png');
+    await screen.findByText('paste10.png');
 
-    // In-flight capture now resolves -> must NOT exceed 5 attachments, shows max-count error
+    // In-flight capture now resolves -> must NOT exceed 10 attachments, shows max-count error
     await act(async () => {
       resolveCapture({
         ok: true,
@@ -790,19 +790,19 @@ describe('GradeTab', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('5 ไฟล์')).toBeInTheDocument();
-    expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('แนบไฟล์ได้สูงสุด 5 ไฟล์ต่อครั้ง');
+    expect(screen.getByText('10 ไฟล์')).toBeInTheDocument();
+    expect(screen.queryByTestId('attachment-chip-10')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('แนบไฟล์ได้สูงสุด 10 ไฟล์ต่อครั้ง');
 
-    // Remove 1 attachment -> count drops to 4 -> immediate capture succeeds and brings count back to 5
+    // Remove 1 attachment -> count drops to 9 -> immediate capture succeeds and brings count back to 10
     await user.click(screen.getByRole('button', { name: /ลบไฟล์ file1\.py/ }));
     expect(screen.queryByText('file1.py')).not.toBeInTheDocument();
-    expect(screen.getByText('4 ไฟล์')).toBeInTheDocument();
+    expect(screen.getByText('9 ไฟล์')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
     expect(await screen.findByText(/screenshot\.png/)).toBeInTheDocument();
-    expect(screen.getByText('5 ไฟล์')).toBeInTheDocument();
-    expect(screen.queryByTestId('attachment-chip-5')).not.toBeInTheDocument();
+    expect(screen.getByText('10 ไฟล์')).toBeInTheDocument();
+    expect(screen.queryByTestId('attachment-chip-10')).not.toBeInTheDocument();
   });
 
   it('keeps primary button labeled Done and toggles autoPostComment and autoNextStudent independently', async () => {

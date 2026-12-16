@@ -394,17 +394,16 @@ async function handleFetchClassroomFiles(
       const rawRefs = await chromeApi.tabs?.sendMessage(tab.id, {
         type: 'EXTRACT_CLASSROOM_FILES',
       });
-      const refs = Array.isArray(rawRefs) ? (rawRefs as ClassroomFileRef[]) : [];
-      const attachments: EvaluationAttachment[] = [];
+      const refs = Array.isArray(rawRefs)
+        ? (rawRefs as ClassroomFileRef[])
+            .filter((r): r is ClassroomFileRef => Boolean(r && typeof r.driveId === 'string'))
+            .slice(0, ATTACHMENT_LIMITS.MAX_COUNT)
+        : [];
 
-      for (let i = 0; i < refs.length && attachments.length < ATTACHMENT_LIMITS.MAX_COUNT; i += 1) {
-        const ref = refs[i];
-        if (!ref || typeof ref.driveId !== 'string') continue;
-        const att = await downloadClassroomFileRef(ref, i, attachments.length, fetchImpl);
-        if (att) {
-          attachments.push(att);
-        }
-      }
+      const downloaded = await Promise.all(
+        refs.map((ref, idx) => downloadClassroomFileRef(ref, idx, idx, fetchImpl)),
+      );
+      const attachments = downloaded.filter((att): att is EvaluationAttachment => att !== null);
 
       if (attachments.length > 0) {
         return { ok: true, attachments, source: 'drive' };

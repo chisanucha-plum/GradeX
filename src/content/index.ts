@@ -1,6 +1,11 @@
 import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
-import { extractClassroomFileRefs, inspectClassroomPage } from './selectors';
+import {
+  collectClassroomFileRefs,
+  extractClassroomFileRefs,
+  findClassroomAttachmentCards,
+  inspectClassroomPage,
+} from './selectors';
 
 interface ContentScriptOptions {
   doc?: Document;
@@ -86,8 +91,15 @@ export function initClassroomContentScript(
       return;
     }
     if (message.type === 'EXTRACT_CLASSROOM_FILES') {
-      sendResponse(extractClassroomFileRefs(doc, getHref()));
-      return;
+      const href = getHref();
+      const initial = extractClassroomFileRefs(doc, href);
+      const cards = findClassroomAttachmentCards(doc);
+      if (cards.length < 2 || initial.length >= cards.length) {
+        sendResponse(initial);
+        return;
+      }
+      void collectClassroomFileRefs(doc, href).then(sendResponse, () => sendResponse(initial));
+      return true;
     }
     if (message.type === 'FILL_CLASSROOM') {
       if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {

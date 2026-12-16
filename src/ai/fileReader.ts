@@ -1,7 +1,7 @@
 import type { EvaluationAttachment } from '../core/types';
 
 export const ATTACHMENT_LIMITS = {
-  MAX_COUNT: 5,
+  MAX_COUNT: 10,
   MAX_BINARY_BYTES: 4 * 1024 * 1024,
   MAX_TEXT_BYTES: 200 * 1024,
 } as const;

@@ -4,7 +4,9 @@ import {
   detectLateSubmission,
   detectMaxScore,
   detectStudentKey,
+  collectClassroomFileRefs,
   extractClassroomFileRefs,
+  findClassroomAttachmentCards,
   findGradeInput,
   findNextStudentButton,
   findPrivateCommentInput,
@@ -1233,9 +1235,9 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     ]);
   });
 
-  it('caps extracted refs at 5 and handles EXTRACT_CLASSROOM_FILES in initClassroomContentScript', () => {
-    const links = Array.from({ length: 7 }, (_, i) =>
-      `<a href="https://drive.google.com/file/d/1DriveFileIdNumber000000000${i}X/view">file-${i + 1}.png</a>`,
+  it('caps extracted refs at 10 and handles EXTRACT_CLASSROOM_FILES in initClassroomContentScript', () => {
+    const links = Array.from({ length: 12 }, (_, i) =>
+      `<a href="https://drive.google.com/file/d/1DriveFileIdNumber00000000${String(i).padStart(2, '0')}X/view">file-${i + 1}.png</a>`,
     ).join('');
     const doc = createDoc(`<aside>${links}</aside>`);
 
@@ -1262,10 +1264,78 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     controller.cleanup();
 
     expect(Array.isArray(received)).toBe(true);
-    expect(received as unknown[]).toHaveLength(5);
+    expect(received as unknown[]).toHaveLength(10);
     expect((received as Array<{ driveId: string; authuser?: string }>)[0]).toMatchObject({
       driveId: '1DriveFileIdNumber0000000000X',
       authuser: '2',
     });
+  });
+
+  it('cycles through variable N right-sidebar file cards to collect every Drive iframe ID without clicking Return, Post, or See history', async () => {
+    const driveIds = [
+      '1MidtermCodePart1DriveIdAAA11',
+      '1MidtermCodePart2DriveIdBBB22',
+      '1MidtermOutputImgDriveIdCCC33',
+      '1MidtermExtraShotDriveIdDDD44',
+    ];
+    const doc = createDoc(`
+      <header>
+        <button id="ret">Return</button>
+      </header>
+      <main>
+        <iframe id="preview" src="https://drive.google.com/file/d/${driveIds[0]}/preview"></iframe>
+      </main>
+      <aside>
+        <div>Grade and feedback</div>
+        <button id="history">See history</button>
+        <div role="listbox" class="files">
+          <div role="option" id="f0" aria-selected="true">midterm_1.png</div>
+          <div role="option" id="f1" aria-selected="false">midterm_2.png</div>
+          <div role="option" id="f2" aria-selected="false">midterm_output.png</div>
+          <div role="option" id="f3" aria-selected="false">midterm_4.png</div>
+        </div>
+        <div class="grade-box"><input id="grade" aria-label="Enter grade" /><span>/10</span></div>
+        <div class="pc-box">
+          <div>Private comments</div>
+          <textarea aria-label="Add private comment..."></textarea>
+          <button id="post">Post</button>
+        </div>
+        <button id="bank">Comment bank</button>
+      </aside>
+    `);
+
+    const forbiddenSpy = vi.fn();
+    doc.getElementById('ret')!.addEventListener('click', forbiddenSpy);
+    doc.getElementById('history')!.addEventListener('click', forbiddenSpy);
+    doc.getElementById('post')!.addEventListener('click', forbiddenSpy);
+    doc.getElementById('bank')!.addEventListener('click', forbiddenSpy);
+
+    const preview = doc.getElementById('preview') as HTMLIFrameElement;
+    const cards = driveIds.map((_, idx) => doc.getElementById(`f${idx}`)!);
+    cards.forEach((card, idx) => {
+      card.addEventListener('click', () => {
+        cards.forEach((c, i) => c.setAttribute('aria-selected', String(i === idx)));
+        setTimeout(() => {
+          preview.setAttribute('src', `https://drive.google.com/file/d/${driveIds[idx]}/preview`);
+        }, 5);
+      });
+    });
+
+    expect(findClassroomAttachmentCards(doc).map((el) => el.id)).toEqual(['f0', 'f1', 'f2', 'f3']);
+
+    const refs = await collectClassroomFileRefs(
+      doc,
+      'https://classroom.google.com/u/1/g/tg/C1/A2/stu1',
+      { perCardTimeoutMs: 200, pollIntervalMs: 5 },
+    );
+
+    expect(refs).toEqual([
+      { driveId: driveIds[0], kind: 'drive', name: 'midterm_1.png', authuser: '1' },
+      { driveId: driveIds[1], kind: 'drive', name: 'midterm_2.png', authuser: '1' },
+      { driveId: driveIds[2], kind: 'drive', name: 'midterm_output.png', authuser: '1' },
+      { driveId: driveIds[3], kind: 'drive', name: 'midterm_4.png', authuser: '1' },
+    ]);
+    expect(forbiddenSpy).not.toHaveBeenCalled();
+    expect(doc.getElementById('f0')!.getAttribute('aria-selected')).toBe('true');
   });
 });
