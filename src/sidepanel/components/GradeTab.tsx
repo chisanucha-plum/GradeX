@@ -942,27 +942,28 @@ export function GradeTab({
     void runEvaluation(true);
   };
 
-  const handleEvaluate = () => runEvaluation(false);
+  const handleEvaluate = () => {
+    if (bank.preferences.autoNextStudent && canAutoFetch) {
+      if (fillCommentEnabled && !bank.preferences.autoPostComment) {
+        setActionNotice({
+          notice: 'ตรวจต่อเนื่องต้องปิด "กรอกคอมเมนต์" หรือเปิด "โพสต์ทันที" ก่อน',
+          tone: 'warning',
+        });
+        return;
+      }
+      gradedKeysRef.current = new Set();
+      waitingForNextFromKeyRef.current = null;
+      loopRunIdRef.current += 1;
+      autoLoopRef.current = true;
+      setIsAutoLoopRunning(true);
+      setActionNotice(null);
+      return runEvaluation(true);
+    }
+    return runEvaluation(false);
+  };
 
-  const handleToggleAutoLoop = () => {
-    if (autoLoopRef.current) {
-      stopAutoLoop({ notice: 'หยุดตรวจต่อเนื่องแล้ว', tone: 'warning' });
-      return;
-    }
-    if (fillCommentEnabled && !bank.preferences.autoPostComment) {
-      setActionNotice({
-        notice: 'ตรวจต่อเนื่องต้องปิด "กรอกคอมเมนต์" หรือเปิด "โพสต์ทันที" ก่อน',
-        tone: 'warning',
-      });
-      return;
-    }
-    gradedKeysRef.current = new Set();
-    waitingForNextFromKeyRef.current = null;
-    loopRunIdRef.current += 1;
-    autoLoopRef.current = true;
-    setIsAutoLoopRunning(true);
-    setActionNotice(null);
-    void runEvaluation(true);
+  const handleStopAutoLoop = () => {
+    stopAutoLoop({ notice: 'หยุดตรวจต่อเนื่องแล้ว', tone: 'warning' });
   };
 
   const handleUseSuggestedNote = (note: string) => {
@@ -1125,7 +1126,7 @@ export function GradeTab({
           onPasteImage={handlePasteImage}
           onRemoveAttachment={handleRemoveAttachment}
           onEvaluate={handleEvaluate}
-          onToggleAutoLoop={handleToggleAutoLoop}
+          onStopAutoLoop={handleStopAutoLoop}
           onUseSuggestedNote={handleUseSuggestedNote}
           onOpenAiSettings={onOpenAiSettings}
         />

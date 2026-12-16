@@ -1221,17 +1221,20 @@ describe('GradeTab', () => {
     expect(screen.queryByText('code.png')).not.toBeInTheDocument();
   });
 
-  it('runs continuous auto-grade loop (fetch -> eval -> Auto Done -> Next student) until last student and stops on manual หยุด', async () => {
+  it('runs continuous auto-grade loop from a single click on ส่งให้ Antigravity ประเมิน when autoNextStudent is enabled, and stops on หยุดตรวจต่อเนื่อง', async () => {
     const user = userEvent.setup();
     const baseBank = createSeedGradingBank();
     const mcpConfig: AiConfig = { ...createDefaultAiConfig(), provider: 'mcp' };
 
-    // 1. Guard: if fillCommentEnabled is true and autoPostComment is false, warns and does not start
+    // 1. Guard: autoNextStudent=true with fillCommentEnabled=true and autoPostComment=false warns without starting
     const onFetch = vi.fn<() => Promise<FetchClassroomFilesResult>>();
     const { rerender } = render(
       <GradeTab
         {...makeProps({
-          bank: baseBank,
+          bank: {
+            ...baseBank,
+            preferences: { ...baseBank.preferences, autoNextStudent: true },
+          },
           aiConfig: mcpConfig,
           onFetchClassroomFiles: onFetch,
           autoLoopSettleMs: 10,
@@ -1240,14 +1243,19 @@ describe('GradeTab', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
-    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+    expect(screen.queryByRole('button', { name: /ตรวจต่อเนื่อง/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
     expect(screen.getByTestId('action-notice')).toHaveTextContent(/กรอกคอมเมนต์|โพสต์ทันที/);
     expect(onFetch).not.toHaveBeenCalled();
 
-    // 2. Exam mode (fillCommentEnabled: false) -> grades Student 1 -> auto Done + Next -> Student 2 -> last student stops
+    // 2. Exam mode (fillCommentEnabled: false, autoNextStudent: true) -> 1 click grades S1 -> Auto Done + Next -> S2 -> stops at last student
     const examBank: GradingBankData = {
       ...baseBank,
-      preferences: { ...baseBank.preferences, fillCommentEnabled: false },
+      preferences: {
+        ...baseBank.preferences,
+        fillCommentEnabled: false,
+        autoNextStudent: true,
+      },
     };
 
     const fetchMulti = vi
@@ -1313,7 +1321,7 @@ describe('GradeTab', () => {
     });
 
     rerender(<GradeTab {...examProps} />);
-    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
 
     await waitFor(() => {
       expect(applyMock).toHaveBeenCalledTimes(1);
@@ -1346,7 +1354,7 @@ describe('GradeTab', () => {
       autoNextStudent: true,
     });
     expect(screen.getByTestId('action-notice')).toHaveTextContent('ตรวจต่อเนื่องครบทุกคนแล้ว');
-    expect(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeEnabled();
 
     // 3. Clicking หยุดตรวจต่อเนื่อง mid-fetch invalidates the epoch so late fetch never triggers onEvaluateAi
     let resolveLateFetch!: (res: FetchClassroomFilesResult) => void;
@@ -1367,7 +1375,7 @@ describe('GradeTab', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ }));
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
     await user.click(screen.getByRole('button', { name: 'หยุดตรวจต่อเนื่อง' }));
 
     await act(async () => {
@@ -1382,6 +1390,6 @@ describe('GradeTab', () => {
     });
 
     expect(evalAfterStop).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /ตรวจต่อเนื่อง/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeEnabled();
   });
 });

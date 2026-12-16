@@ -26,7 +26,7 @@ interface AiAssistBarProps {
   onPasteImage: (file: File) => void | Promise<void>;
   onRemoveAttachment: (id: string) => void;
   onEvaluate: () => void | Promise<void>;
-  onToggleAutoLoop?: () => void;
+  onStopAutoLoop?: () => void;
   onUseSuggestedNote: (note: string) => void;
   onOpenAiSettings: () => void;
 }
@@ -105,7 +105,7 @@ export function AiAssistBar({
   onPasteImage,
   onRemoveAttachment,
   onEvaluate,
-  onToggleAutoLoop,
+  onStopAutoLoop,
   onUseSuggestedNote,
   onOpenAiSettings,
 }: AiAssistBarProps) {
@@ -298,20 +298,23 @@ export function AiAssistBar({
               : aiConfig.provider === 'mcp'
                 ? isEvaluating
                   ? 'รอผลจาก Antigravity (พิมพ์ "ตรวจ")...'
-                  : 'ส่งให้ Antigravity ประเมิน'
+                  : isAutoLoopRunning
+                    ? 'กำลังไปนักเรียนคนถัดไป...'
+                    : 'ส่งให้ Antigravity ประเมิน'
                 : isEvaluating
                   ? 'กำลังให้ AI ประเมิน...'
-                  : 'ให้ AI ประเมิน'}
+                  : isAutoLoopRunning
+                    ? 'กำลังไปนักเรียนคนถัดไป...'
+                    : 'ให้ AI ประเมิน'}
           </button>
 
-          {onToggleAutoLoop && (canAutoFetch || isAutoLoopRunning) ? (
+          {isAutoLoopRunning && onStopAutoLoop ? (
             <button
               type="button"
-              className={`btn ${isAutoLoopRunning ? 'btn-danger' : 'btn-secondary'} btn-sm`}
-              disabled={!isAutoLoopRunning && (!configured || isEvaluating || isFetchingFiles)}
-              onClick={onToggleAutoLoop}
+              className="btn btn-danger btn-sm"
+              onClick={onStopAutoLoop}
             >
-              {isAutoLoopRunning ? 'หยุดตรวจต่อเนื่อง' : 'ตรวจต่อเนื่อง (Auto Done + คนถัดไป)'}
+              หยุดตรวจต่อเนื่อง
             </button>
           ) : null}
 
