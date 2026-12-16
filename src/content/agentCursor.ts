@@ -1,0 +1,302 @@
+const HOST_ID = 'cgh-agent-cursor-host';
+const AUTO_HIDE_MS = 1200;
+const GLIDE_MS = 220;
+const CLICK_WAIT_MS = 120;
+
+const CURSOR_STYLES = `
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif;
+}
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.layer.visible {
+  opacity: 1;
+}
+.reticle {
+  position: fixed;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1.5px solid #4f46e5;
+  border-radius: 8px;
+  background: rgba(79, 70, 229, 0.07);
+  box-shadow: 0 4px 14px -4px rgba(79, 70, 229, 0.28);
+  opacity: 0;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease-out;
+}
+.reticle.active {
+  opacity: 1;
+}
+.pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  will-change: transform;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.arrow {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.32));
+  transition: transform 110ms ease-out;
+}
+.pointer.clicking .arrow {
+  transform: scale(0.86);
+}
+.tag {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  box-shadow: 0 8px 20px -4px rgba(15, 23, 42, 0.36);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6366f1;
+  flex-shrink: 0;
+}
+.ripple {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 50%;
+  border: 2px solid #4f46e5;
+  opacity: 0;
+  pointer-events: none;
+}
+.ripple.pulse {
+  animation: cgh-ripple 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes cgh-ripple {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(var(--rx), var(--ry), 0) scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx), var(--ry), 0) scale(1.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pointer,
+  .reticle {
+    transition: opacity 120ms ease-out;
+  }
+  .ripple.pulse {
+    animation: none;
+    opacity: 0;
+  }
+}
+`;
+
+export interface AgentCursorController {
+  moveTo(
+    el: Element | null | undefined,
+    label: string,
+    options?: { click?: boolean; settleMs?: number },
+  ): Promise<void>;
+  hide(): void;
+  destroy(): void;
+}
+
+function prefersReducedMotion(doc: Document): boolean {
+  try {
+    return Boolean(doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  } catch {
+    return false;
+  }
+}
+
+function waitMs(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+export function createAgentCursor(doc: Document): AgentCursorController {
+  let host: HTMLDivElement | null = null;
+  let layer: HTMLDivElement | null = null;
+  let reticle: HTMLDivElement | null = null;
+  let pointer: HTMLDivElement | null = null;
+  let tagText: HTMLSpanElement | null = null;
+  let ripple: HTMLDivElement | null = null;
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  let clickTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasMoved = false;
+
+  const clearTimers = () => {
+    if (hideTimer !== null) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    if (clickTimer !== null) {
+      clearTimeout(clickTimer);
+      clickTimer = null;
+    }
+  };
+
+  const ensureMounted = (): boolean => {
+    if (host && host.isConnected) return true;
+    const mountParent = doc.documentElement ?? doc.body;
+    if (!mountParent) return false;
+
+    const existing = doc.getElementById(HOST_ID);
+    existing?.remove();
+
+    host = doc.createElement('div');
+    host.id = HOST_ID;
+    host.setAttribute('aria-hidden', 'true');
+    host.style.pointerEvents = 'none';
+
+    const shadow = typeof host.attachShadow === 'function' ? host.attachShadow({ mode: 'open' }) : host;
+
+    const style = doc.createElement('style');
+    style.textContent = CURSOR_STYLES;
+    shadow.appendChild(style);
+
+    layer = doc.createElement('div');
+    layer.className = 'layer';
+
+    reticle = doc.createElement('div');
+    reticle.className = 'reticle';
+
+    ripple = doc.createElement('div');
+    ripple.className = 'ripple';
+
+    pointer = doc.createElement('div');
+    pointer.className = 'pointer';
+    pointer.innerHTML =
+      '<svg class="arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<path d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.5L4.5 3.5Z" fill="#0f172a" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>' +
+      '</svg>' +
+      '<span class="tag"><span class="dot"></span><span class="label"></span></span>';
+
+    tagText = pointer.querySelector('.label');
+    layer.appendChild(reticle);
+    layer.appendChild(ripple);
+    layer.appendChild(pointer);
+    shadow.appendChild(layer);
+    mountParent.appendChild(host);
+    return true;
+  };
+
+  const scheduleAutoHide = () => {
+    if (hideTimer !== null) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      layer?.classList.remove('visible');
+      reticle?.classList.remove('active');
+    }, AUTO_HIDE_MS);
+  };
+
+  return {
+    async moveTo(el, label, options = {}) {
+      if (!el || typeof el.getBoundingClientRect !== 'function') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 && rect.height <= 0) return;
+      if (!ensureMounted() || !layer || !reticle || !pointer || !tagText || !ripple) return;
+
+      const x = Math.round(rect.left + Math.min(rect.width * 0.5, 48));
+      const y = Math.round(rect.top + rect.height * 0.5);
+
+      if (!hasMoved) {
+        hasMoved = true;
+        pointer.style.transform = `translate3d(${Math.max(12, x - 36)}px, ${Math.max(12, y - 24)}px, 0)`;
+      }
+
+      tagText.textContent = label;
+      layer.classList.add('visible');
+
+      const pad = 3;
+      reticle.style.width = `${Math.round(rect.width + pad * 2)}px`;
+      reticle.style.height = `${Math.round(rect.height + pad * 2)}px`;
+      reticle.style.transform = `translate3d(${Math.round(rect.left - pad)}px, ${Math.round(rect.top - pad)}px, 0)`;
+      reticle.classList.add('active');
+
+      pointer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      scheduleAutoHide();
+
+      const reduced = prefersReducedMotion(doc);
+      const glideWait = options.settleMs ?? (reduced ? 30 : GLIDE_MS);
+      await waitMs(glideWait);
+
+      if (options.click && pointer && ripple) {
+        pointer.classList.add('clicking');
+        ripple.style.setProperty('--rx', `${x}px`);
+        ripple.style.setProperty('--ry', `${y}px`);
+        ripple.classList.remove('pulse');
+        void ripple.offsetWidth;
+        ripple.classList.add('pulse');
+        if (clickTimer !== null) clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+          clickTimer = null;
+          pointer?.classList.remove('clicking');
+        }, CLICK_WAIT_MS);
+        await waitMs(reduced ? 20 : CLICK_WAIT_MS);
+      }
+    },
+
+    hide() {
+      clearTimers();
+      layer?.classList.remove('visible');
+      reticle?.classList.remove('active');
+    },
+
+    destroy() {
+      clearTimers();
+      host?.remove();
+      host = null;
+      layer = null;
+      reticle = null;
+      pointer = null;
+      tagText = null;
+      ripple = null;
+      hasMoved = false;
+    },
+  };
+}
+
+const cursorByDoc = new WeakMap<Document, AgentCursorController>();
+
+export function getAgentCursor(doc: Document): AgentCursorController {
+  let controller = cursorByDoc.get(doc);
+  if (!controller) {
+    controller = createAgentCursor(doc);
+    cursorByDoc.set(doc, controller);
+  }
+  return controller;
+}

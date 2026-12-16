@@ -1,4 +1,5 @@
 import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
+import { getAgentCursor } from './agentCursor';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
 import {
   collectClassroomFileRefs,
@@ -211,6 +212,7 @@ export function initClassroomContentScript(
   return {
     cleanup: () => {
       observer.disconnect();
+      getAgentCursor(doc).destroy();
       if (debounceTimer !== null) {
         clearTimeout(debounceTimer);
         debounceTimer = null;

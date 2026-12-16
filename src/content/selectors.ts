@@ -1,4 +1,5 @@
 import type { ClassroomFileKind, ClassroomFileRef, ClassroomStatus } from '../core/types';
+import { getAgentCursor } from './agentCursor';
 
 const GRADE_LABEL_TERMS = ['คะแนน', 'เกรด', 'grade', 'points', 'score'];
 const GRADE_EXCLUSION_TERMS = [
@@ -1218,11 +1219,13 @@ export async function collectClassroomFileRefs(
     addRef(ref, initial.length === 1 ? initialCardName : undefined);
   }
 
+  const cursor = getAgentCursor(doc);
   const hadInitialRef = order.length > 0;
   for (let i = 0; i < cards.length && order.length < maxCount; i += 1) {
     if (i === initialIndex && hadInitialRef) continue;
     const card = cards[i];
     const cardName = extractElementFileName(card);
+    await cursor.moveTo(card, `AGY · อ่านไฟล์ ${i + 1}/${cards.length}`, { click: true });
     activateAttachmentCard(card);
 
     const deadline = Date.now() + perCardTimeoutMs;
@@ -1239,6 +1242,7 @@ export async function collectClassroomFileRefs(
   }
 
   if (initialCard && !isCardSelected(initialCard)) {
+    await cursor.moveTo(initialCard, `AGY · ดึงครบ ${order.length} ไฟล์`, { click: true });
     activateAttachmentCard(initialCard);
     const restoreDeadline = Date.now() + Math.min(200, perCardTimeoutMs);
     while (!isCardSelected(initialCard) && Date.now() <= restoreDeadline) {
