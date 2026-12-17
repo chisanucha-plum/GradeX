@@ -1,13 +1,21 @@
+import { sanitizeGradingLogs } from './gradingLog';
 import {
   createDefaultAiConfig,
   createSeedGradingBank,
   validateGradingBank,
 } from './storageSchema';
-import type { AiConfig, AiProviderType, GradingBankData, LocalApiFormat } from './types';
+import type {
+  AiConfig,
+  AiProviderType,
+  GradingBankData,
+  GradingLogEntry,
+  LocalApiFormat,
+} from './types';
 
 export const STORAGE_KEYS = {
   GRADING_BANK: 'gradingBank',
   AI_CONFIG: 'aiConfig',
+  GRADING_LOGS: 'gradingLogs',
 } as const;
 
 /** Minimal async key-value storage abstraction (wraps `chrome.storage.local`). */
@@ -91,6 +99,8 @@ export function createStorageClient(area?: KeyValueArea): {
   saveGradingBank(data: GradingBankData): Promise<void>;
   loadAiConfig(): Promise<AiConfig>;
   saveAiConfig(config: AiConfig): Promise<void>;
+  loadGradingLogs(): Promise<GradingLogEntry[]>;
+  saveGradingLogs(entries: GradingLogEntry[]): Promise<void>;
 } {
   const storageArea = area ?? getDefaultChromeStorageArea();
 
@@ -129,6 +139,16 @@ export function createStorageClient(area?: KeyValueArea): {
     async saveAiConfig(config: AiConfig): Promise<void> {
       const sanitized = sanitizeAiConfig(config);
       await storageArea.set({ [STORAGE_KEYS.AI_CONFIG]: sanitized });
+    },
+
+    async loadGradingLogs(): Promise<GradingLogEntry[]> {
+      const result = await storageArea.get([STORAGE_KEYS.GRADING_LOGS]);
+      return sanitizeGradingLogs(result[STORAGE_KEYS.GRADING_LOGS]);
+    },
+
+    async saveGradingLogs(entries: GradingLogEntry[]): Promise<void> {
+      const sanitized = sanitizeGradingLogs(entries);
+      await storageArea.set({ [STORAGE_KEYS.GRADING_LOGS]: sanitized });
     },
   };
 }

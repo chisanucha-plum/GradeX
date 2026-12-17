@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createStorageClient, STORAGE_KEYS, type KeyValueArea } from '../storageClient';
 import {
   buildLogCsvFilename,
   buildLogGroupKey,
@@ -285,5 +286,63 @@ describe('gradingLog domain logic', () => {
     expect(buildLogCsvFilename('ม.4/3', 'สอบกลางภาค', new Date(2026, 11, 17))).toMatch(
       /^gradex-log-.*2026-12-17\.csv$/,
     );
+  });
+});
+
+describe('storageClient gradingLogs isolation', () => {
+  function makeMemoryArea(initial: Record<string, unknown> = {}): {
+    area: KeyValueArea;
+    store: Record<string, unknown>;
+  } {
+    const store: Record<string, unknown> = { ...initial };
+    const area: KeyValueArea = {
+      async get(keys) {
+        const out: Record<string, unknown> = {};
+        for (const k of keys) {
+          if (k in store) out[k] = store[k];
+        }
+        return out;
+      },
+      async set(items) {
+        Object.assign(store, items);
+      },
+    };
+    return { area, store };
+  }
+
+  it('returns [] on empty or corrupted gradingLogs and saves under isolated key without touching gradingBank or aiConfig', async () => {
+    const { area: emptyArea } = makeMemoryArea();
+    const emptyClient = createStorageClient(emptyArea);
+    expect(await emptyClient.loadGradingLogs()).toEqual([]);
+
+    const { area: corruptArea } = makeMemoryArea({ gradingLogs: { broken: true } });
+    const corruptClient = createStorageClient(corruptArea);
+    expect(await corruptClient.loadGradingLogs()).toEqual([]);
+
+    const { area, store } = makeMemoryArea({
+      [STORAGE_KEYS.GRADING_BANK]: { sentinel: 'bank' },
+      [STORAGE_KEYS.AI_CONFIG]: { geminiApiKey: 'secret-key' },
+    });
+    const client = createStorageClient(area);
+    const entry = createGradingLogEntry({
+      courseLabel: 'ม.4/3',
+      assignmentLabel: 'สอบกลางภาค',
+      studentKey: 'stu-1',
+      studentName: 'Atipat',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-1',
+      score: 9,
+      maxScore: 10,
+      deductions: ['1.6 โอที (-1)'],
+      source: 'auto-loop',
+      fillOk: true,
+      isLate: false,
+      updatedAt: 1700000000000,
+    });
+
+    await client.saveGradingLogs([entry]);
+    expect(STORAGE_KEYS.GRADING_LOGS).toBe('gradingLogs');
+    expect(store[STORAGE_KEYS.GRADING_BANK]).toEqual({ sentinel: 'bank' });
+    expect(store[STORAGE_KEYS.AI_CONFIG]).toEqual({ geminiApiKey: 'secret-key' });
+    expect(await client.loadGradingLogs()).toEqual([entry]);
   });
 });
