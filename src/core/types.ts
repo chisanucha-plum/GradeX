@@ -118,10 +118,35 @@ export interface ClassroomStatus {
   canFillComment: boolean;
   detectedMaxScore: number | null;
   studentKey: string | null;
+  studentName?: string | null;
+  studentUrl?: string | null;
   courseTitle?: string | null;
   assignmentTitle?: string | null;
   isLateSubmission?: boolean;
   needsRefresh?: boolean;
+}
+
+export type GradingLogSource = 'manual' | 'ai' | 'auto-loop';
+
+export interface GradingLogEntry {
+  id: string;
+  groupKey: string;
+  courseLabel: string;
+  assignmentLabel: string;
+  studentKey: string | null;
+  studentName: string;
+  studentUrl: string | null;
+  score: number | null;
+  maxScore: number;
+  deductions: string[];
+  aiSummary?: string;
+  source: GradingLogSource;
+  fillOk: boolean;
+  fillNotice?: string;
+  isLate: boolean;
+  needsReview: boolean;
+  reviewReasons: string[];
+  updatedAt: number;
 }
 
 export interface FillClassroomPayload {
@@ -168,6 +193,7 @@ export type RuntimeRequest =
   | { type: 'EXTRACT_CLASSROOM_FILES' }
   | { type: 'FETCH_CLASSROOM_FILES' }
   | { type: 'SET_AGENT_CURSOR'; active: boolean; label?: string }
+  | { type: 'NAVIGATE_CLASSROOM_URL'; url: string }
   | { type: 'FILL_CLASSROOM'; payload: FillClassroomPayload };
 
 export type RuntimeEvent = {
