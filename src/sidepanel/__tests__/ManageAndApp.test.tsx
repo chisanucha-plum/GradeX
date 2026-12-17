@@ -407,7 +407,7 @@ describe('ManageTab & App integration', () => {
     );
 
     // Switch to Local AI
-    await user.click(screen.getByRole('button', { name: 'Local AI (Ollama / LM Studio)' }));
+    await user.click(screen.getByRole('button', { name: 'Local AI' }));
     expect(screen.getByText(/OLLAMA_ORIGINS=\*/)).toBeInTheDocument();
 
     const baseUrlInput = screen.getByLabelText('Local AI Base URL') as HTMLInputElement;
@@ -448,7 +448,7 @@ describe('ManageTab & App integration', () => {
     );
 
     // Switch back to Local AI and verify Local AI fields were preserved too
-    await user.click(screen.getByRole('button', { name: 'Local AI (Ollama / LM Studio)' }));
+    await user.click(screen.getByRole('button', { name: 'Local AI' }));
     expect((screen.getByLabelText('ชื่อโมเดล Local AI') as HTMLInputElement).value).toBe(
       'qwen2.5vl',
     );
@@ -982,7 +982,7 @@ describe('ManageTab & App integration', () => {
     await user.click(screen.getByRole('button', { name: 'ตั้งค่า AI' }));
 
     // Switching provider fails to persist -> reverts draft back to 'gemini' & shows error notice
-    await user.click(screen.getByRole('button', { name: 'Local AI (Ollama / LM Studio)' }));
+    await user.click(screen.getByRole('button', { name: 'Local AI' }));
     expect(await screen.findByTestId('ai-save-notice')).toHaveTextContent(
       'ไม่สามารถบันทึกการตั้งค่า AI ได้ (Quota)',
     );
@@ -1417,5 +1417,55 @@ describe('ManageTab & App integration', () => {
         mcpBridgeUrl: 'http://127.0.0.1:19876',
       }),
     );
+  });
+
+  it('persists gradingLogs under isolated storage key, deduplicates re-graded students, and clears only the active room', async () => {
+    const user = userEvent.setup();
+    const harness = makeTestHarness({
+      initialStatus: {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 10,
+        studentKey: 'stu-app-1',
+        studentName: 'Atipat Aissara',
+        studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-app-1',
+        courseTitle: 'ม.4/3 คอมพิวเตอร์',
+        assignmentTitle: 'สอบกลางภาค',
+      },
+    });
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByLabelText('รายวิชา');
+
+    // Click Done twice for the same student -> deduplicated to 1 saved entry
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'ประวัติ (1)' })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      const saved = harness.store.gradingLogs as Array<{ studentName: string }>;
+      expect(saved).toHaveLength(1);
+      expect(saved[0].studentName).toBe('Atipat Aissara');
+    });
+
+    // Open drawer and clear current room
+    await user.click(screen.getByRole('button', { name: 'ประวัติ (1)' }));
+    await user.click(screen.getByRole('button', { name: 'ล้างห้องนี้' }));
+    await user.click(screen.getByRole('button', { name: 'ยืนยันล้าง' }));
+
+    await waitFor(() => {
+      expect(harness.store.gradingLogs).toEqual([]);
+    });
   });
 });

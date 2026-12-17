@@ -1392,4 +1392,167 @@ describe('GradeTab', () => {
     expect(evalAfterStop).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeEnabled();
   });
+
+  it('ignores spurious resetSignal while auto-loop is evaluating so the loop is not aborted', async () => {
+    const user = userEvent.setup();
+    const baseBank = createSeedGradingBank();
+    const examBank: GradingBankData = {
+      ...baseBank,
+      preferences: {
+        ...baseBank.preferences,
+        fillCommentEnabled: false,
+        autoNextStudent: true,
+        aiPanelExpanded: true,
+      },
+    };
+    const mcpConfig: AiConfig = {
+      ...createDefaultAiConfig(),
+      provider: 'mcp',
+    };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true as const,
+      source: 'drive' as const,
+      attachments: [
+        { id: 'f1', name: 'code.png', kind: 'image' as const, mimeType: 'image/png', sizeBytes: 10, base64Data: 'AA==' },
+      ],
+    });
+    let resolveEval!: (res: AiEvaluationResult) => void;
+    let capturedSignal: AbortSignal | undefined;
+    const evalMock = vi.fn(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<AiEvaluationResult>((resolve) => {
+          capturedSignal = signal;
+          resolveEval = resolve;
+        }),
+    );
+    const applyMock = vi.fn().mockResolvedValue({
+      result: {
+        gradeFilled: true,
+        commentFilled: false,
+        movedToNextStudent: false,
+        gradeSkipped: false,
+        commentSkipped: true,
+        detectedMaxScore: 10,
+      },
+      copiedToClipboard: false,
+      notice: 'กรอกคะแนนแล้ว',
+      tone: 'success' as const,
+    });
+
+    const props = makeProps({
+      bank: examBank,
+      aiConfig: mcpConfig,
+      classroomStatus: makeReadyClassroomStatus({ studentKey: 'stu-1' }),
+      onFetchClassroomFiles: fetchMock,
+      onEvaluateAi: evalMock,
+      onApplyToClassroom: applyMock,
+      autoLoopSettleMs: 10,
+    });
+
+    const { rerender } = render(<GradeTab {...props} />);
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await waitFor(() => expect(evalMock).toHaveBeenCalledTimes(1));
+
+    // Spurious resetSignal mid-evaluation must NOT abort eval or stop auto-loop.
+    rerender(<GradeTab {...props} resetSignal={1} />);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      resolveEval({ selectedCommentIds: [], summary: 'ดีมาก' });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(applyMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('records grading log on manual Done, single-student AI eval, and auto-loop, and toggles HistoryDrawer without losing draft inputs', async () => {
+    const user = userEvent.setup();
+    const onRecordGradingLog = vi.fn();
+    const onClearGradingLogGroup = vi.fn();
+    const onNavigateClassroomUrl = vi.fn().mockResolvedValue(true);
+
+    const status = makeReadyClassroomStatus({
+      studentKey: 'stu-log-1',
+      studentName: 'Atipat Aissara',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-log-1',
+      courseTitle: 'ม.4/3 คอมพิวเตอร์',
+      assignmentTitle: 'สอบกลางภาค',
+      isLateSubmission: true,
+    });
+
+    const existingLogs = [
+      {
+        id: 'ม.4/3 คอมพิวเตอร์::สอบกลางภาค::stu-prev',
+        groupKey: 'ม.4/3 คอมพิวเตอร์::สอบกลางภาค',
+        courseLabel: 'ม.4/3 คอมพิวเตอร์',
+        assignmentLabel: 'สอบกลางภาค',
+        studentKey: 'stu-prev',
+        studentName: 'Prev Student',
+        studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-prev',
+        score: 2,
+        maxScore: 10,
+        deductions: ['ไม่ส่งภาพโค้ด (-5)'],
+        source: 'manual' as const,
+        fillOk: true,
+        isLate: false,
+        needsReview: true,
+        reviewReasons: ['คะแนนต่ำกว่าครึ่ง'],
+        updatedAt: 1700000000000,
+      },
+    ];
+
+    const onEvaluateAi = vi.fn().mockResolvedValue({
+      selectedCommentIds: ['cmt-assign-no-for'],
+      summary: 'ยังไม่ใช้ลูป for ในข้อ 2',
+    });
+
+    const props = makeProps({
+      classroomStatus: status,
+      onEvaluateAi,
+      gradingLogs: existingLogs,
+      onRecordGradingLog,
+      onClearGradingLogGroup,
+      onNavigateClassroomUrl,
+    });
+
+    render(<GradeTab {...props} />);
+
+    // Trigger pill in status row shows count + flagged count
+    const trigger = screen.getByRole('button', { name: 'ประวัติ (1 · เช็ก 1)' });
+    expect(trigger).toBeInTheDocument();
+
+    // Type an unsaved extraNote, open drawer, press Escape -> extraNote preserved
+    const noteInput = screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement;
+    await user.type(noteInput, 'ตรวจซ้ำแล้ว');
+    await user.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'ประวัติการตรวจ' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(noteInput.value).toBe('ตรวจซ้ำแล้ว');
+
+    // Single-student AI evaluation records source: 'ai' with summary
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
+    await user.upload(fileInput, new File(['print(1)'], 'main.py', { type: 'text/x-python' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await waitFor(() => expect(onRecordGradingLog).toHaveBeenCalledTimes(1));
+    expect(onRecordGradingLog.mock.calls[0][0]).toMatchObject({
+      studentName: 'Atipat Aissara',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-log-1',
+      source: 'ai',
+      aiSummary: 'ยังไม่ใช้ลูป for ในข้อ 2',
+      fillOk: true,
+    });
+
+    // Clicking Done records source: 'manual' retaining aiSummary & exact score/late deduction
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(onRecordGradingLog).toHaveBeenCalledTimes(2));
+    expect(onRecordGradingLog.mock.calls[1][0]).toMatchObject({
+      studentName: 'Atipat Aissara',
+      source: 'manual',
+      aiSummary: 'ยังไม่ใช้ลูป for ในข้อ 2',
+      fillOk: true,
+      isLate: true,
+    });
+  });
 });

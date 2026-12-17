@@ -5,6 +5,10 @@ import {
   resolveContextMatch,
   upsertContextMapping,
 } from '../core/contextMatcher';
+import {
+  clearGradingLogGroup,
+  upsertGradingLog,
+} from '../core/gradingLog';
 import { createStorageClient } from '../core/storageClient';
 import { createDefaultAiConfig, createSeedGradingBank } from '../core/storageSchema';
 import type {
@@ -17,12 +21,14 @@ import type {
   FetchClassroomFilesResult,
   FillClassroomPayload,
   GradingBankData,
+  GradingLogEntry,
 } from '../core/types';
 import {
   applyToClassroomWithFallback,
   captureActiveTabScreenshot,
   fetchClassroomFiles,
   getClassroomStatus,
+  navigateClassroomUrl,
   setAgentCursorState,
   subscribeClassroomUpdates,
   type ApplyOutcome,
@@ -37,6 +43,7 @@ export interface AppBridge {
   captureActiveTabScreenshot: () => Promise<CaptureTabResult>;
   fetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
   setAgentCursorState?: (active: boolean, label?: string) => void;
+  navigateClassroomUrl?: (url: string) => Promise<boolean>;
   applyToClassroomWithFallback: (payload: FillClassroomPayload) => Promise<ApplyOutcome>;
   subscribeClassroomUpdates: (handler: (status: ClassroomStatus) => void) => () => void;
   copyText?: (text: string) => Promise<boolean>;
@@ -75,6 +82,7 @@ const defaultBridge: AppBridge = {
   captureActiveTabScreenshot: () => captureActiveTabScreenshot(),
   fetchClassroomFiles: () => fetchClassroomFiles(),
   setAgentCursorState: (active, label) => setAgentCursorState(active, label),
+  navigateClassroomUrl: (url) => navigateClassroomUrl(url),
   applyToClassroomWithFallback: (payload) => applyToClassroomWithFallback(payload),
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
   copyText: writeClipboardText,
@@ -111,6 +119,7 @@ export function App({
   const [manageSubView, setManageSubView] = useState<ManageSubView>('bank');
   const [bank, setBank] = useState<GradingBankData | null>(null);
   const [aiConfig, setAiConfig] = useState<AiConfig>(() => createDefaultAiConfig());
+  const [gradingLogs, setGradingLogs] = useState<GradingLogEntry[]>([]);
   const [classroomStatus, setClassroomStatus] = useState<ClassroomStatus>(
     DEFAULT_CLASSROOM_STATUS,
   );
@@ -121,6 +130,9 @@ export function App({
 
   const aiConfigRef = useRef<AiConfig>(aiConfig);
   aiConfigRef.current = aiConfig;
+
+  const gradingLogsRef = useRef<GradingLogEntry[]>(gradingLogs);
+  gradingLogsRef.current = gradingLogs;
 
   const autoResetRef = useRef<boolean>(true);
   autoResetRef.current = bank?.preferences.autoResetOnStudentChange ?? true;
@@ -133,15 +145,19 @@ export function App({
   const hasLiveEventRef = useRef<boolean>(false);
   const bankSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const aiSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const logSaveChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let mounted = true;
 
     const loadInitialData = async () => {
       try {
-        const [loadedBank, loadedAi] = await Promise.all([
+        const [loadedBank, loadedAi, loadedLogs] = await Promise.all([
           storage.loadGradingBank(),
           storage.loadAiConfig(),
+          typeof storage.loadGradingLogs === 'function'
+            ? storage.loadGradingLogs().catch(() => [])
+            : Promise.resolve([]),
         ]);
         if (!mounted) return;
         bankRef.current = loadedBank;
@@ -149,6 +165,8 @@ export function App({
         setBank(loadedBank);
         aiConfigRef.current = loadedAi;
         setAiConfig(loadedAi);
+        gradingLogsRef.current = loadedLogs;
+        setGradingLogs(loadedLogs);
       } catch {
         if (!mounted) return;
         const fallbackBank = createSeedGradingBank();
@@ -158,6 +176,8 @@ export function App({
         setBank(fallbackBank);
         aiConfigRef.current = fallbackAi;
         setAiConfig(fallbackAi);
+        gradingLogsRef.current = [];
+        setGradingLogs([]);
       }
     };
 
@@ -235,6 +255,35 @@ export function App({
     );
     return run;
   };
+
+  const enqueueLogUpdate = (
+    transform: (current: GradingLogEntry[]) => GradingLogEntry[],
+  ): Promise<void> => {
+    const run = logSaveChainRef.current.then(async () => {
+      const nextLogs = transform(gradingLogsRef.current);
+      if (typeof storage.saveGradingLogs === 'function') {
+        await storage.saveGradingLogs(nextLogs);
+      }
+      gradingLogsRef.current = nextLogs;
+      setGradingLogs(nextLogs);
+    });
+    logSaveChainRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  const handleRecordGradingLog = (entry: GradingLogEntry) => {
+    void enqueueLogUpdate((curr) => upsertGradingLog(curr, entry)).catch(() => {});
+  };
+
+  const handleClearGradingLogGroup = async (groupKey: string) => {
+    await enqueueLogUpdate((curr) => clearGradingLogGroup(curr, groupKey));
+  };
+
+  const handleNavigateClassroomUrl = (url: string): Promise<boolean> =>
+    bridge.navigateClassroomUrl ? bridge.navigateClassroomUrl(url) : Promise.resolve(false);
 
   const hasBankLoaded = bank !== null;
   const autoMatchEnabled = bank?.preferences.autoMatchContext ?? true;
@@ -475,6 +524,15 @@ export function App({
                 bridge.fetchClassroomFiles ? () => bridge.fetchClassroomFiles!() : undefined
               }
               onSetAgentCursor={bridge.setAgentCursorState}
+              gradingLogs={gradingLogs}
+              onRecordGradingLog={handleRecordGradingLog}
+              onClearGradingLogGroup={handleClearGradingLogGroup}
+              onNavigateClassroomUrl={handleNavigateClassroomUrl}
+              onDownloadFile={
+                downloadJson
+                  ? (filename, content) => downloadJson(filename, content)
+                  : undefined
+              }
               onEvaluateAi={(args) =>
                 evaluateAi({
                   config: aiConfigRef.current,

@@ -4,7 +4,9 @@ import {
   dataUrlToImageAttachment,
   readFileToAttachment,
 } from '../../ai/fileReader';
+import { reportBridgeEvent } from '../../ai/mcpProvider';
 import { formatCommentText } from '../../core/formatter';
+import { buildLogGroupKey, createGradingLogEntry } from '../../core/gradingLog';
 import { calculateHybridScore, parseScoreInput } from '../../core/scoring';
 import type {
   AiConfig,
@@ -17,11 +19,14 @@ import type {
   EvaluationAttachment,
   FetchClassroomFilesResult,
   GradingBankData,
+  GradingLogEntry,
+  GradingLogSource,
   ScoreMode,
   Subject,
 } from '../../core/types';
 import type { ApplyOutcome } from '../chromeBridge';
 import { AiAssistBar, isAiConfigured } from './AiAssistBar';
+import { HistoryDrawer } from './HistoryDrawer';
 import { ChevronIcon, formatScorePill } from './uiHelpers';
 
 export interface QuickAddCommentInput {
@@ -56,6 +61,11 @@ export interface GradeTabProps {
   onCaptureTab: () => Promise<CaptureTabResult>;
   onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
   onSetAgentCursor?: (active: boolean, label?: string) => void;
+  gradingLogs?: GradingLogEntry[];
+  onRecordGradingLog?: (entry: GradingLogEntry) => void;
+  onClearGradingLogGroup?: (groupKey: string) => Promise<void> | void;
+  onNavigateClassroomUrl?: (url: string) => Promise<boolean> | boolean;
+  onDownloadFile?: (filename: string, content: string, mimeType: string) => void;
   autoLoopSettleMs?: number;
   onEvaluateAi: (args: {
     subject?: Subject;
@@ -74,7 +84,7 @@ interface ActionNotice {
 
 function getStatusPillInfo(status: ClassroomStatus): { label: string; tone: 'ready' | 'fallback' } {
   if (status.needsRefresh) {
-    return { label: 'กรุณารีเฟรชหน้า Classroom', tone: 'fallback' };
+    return { label: 'รีเฟรชหน้า Classroom', tone: 'fallback' };
   }
   if (status.onClassroom && (status.canFillGrade || status.canFillComment)) {
     return { label: 'พร้อมกรอก (Classroom)', tone: 'ready' };
@@ -180,6 +190,11 @@ export function GradeTab({
   onCaptureTab,
   onFetchClassroomFiles,
   onSetAgentCursor,
+  gradingLogs = [],
+  onRecordGradingLog,
+  onClearGradingLogGroup,
+  onNavigateClassroomUrl,
+  onDownloadFile,
   autoLoopSettleMs = 900,
   onEvaluateAi,
   onOpenAiSettings,
@@ -329,6 +344,7 @@ export function GradeTab({
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
   const [latePenaltyOverride, setLatePenaltyOverride] = useState<boolean | null>(null);
   const [isAutoLoopRunning, setIsAutoLoopRunning] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const requestEpochRef = useRef(0);
   const evalAbortRef = useRef<AbortController | null>(null);
@@ -356,7 +372,14 @@ export function GradeTab({
     }
   };
 
-  const stopAutoLoop = (notice?: ActionNotice) => {
+  const stopAutoLoop = (notice?: ActionNotice, reason = 'manual') => {
+    console.warn('[GradeX] stopAutoLoop:', reason, notice?.notice ?? '', classroomStatusRef.current.studentKey);
+    reportBridgeEvent(aiConfig, {
+      reason,
+      notice: notice?.notice,
+      tone: notice?.tone,
+      studentKey: classroomStatusRef.current.studentKey,
+    });
     autoLoopRef.current = false;
     loopRunIdRef.current += 1;
     requestEpochRef.current += 1;
@@ -427,14 +450,17 @@ export function GradeTab({
   useEffect(() => {
     if (resetSignal !== prevResetSignalRef.current) {
       prevResetSignalRef.current = resetSignal;
-      resetStudentState();
+      // Auto-loop resets explicitly in scheduleNextLoopStudent; skip external resets so transient flickers don't abort it.
+      if (!autoLoopRef.current) {
+        resetStudentState();
+      }
     }
   }, [resetSignal]);
 
   useEffect(() => {
     if (contextKey !== prevContextKeyRef.current) {
       prevContextKeyRef.current = contextKey;
-      if (autoLoopRef.current) stopAutoLoop();
+      if (autoLoopRef.current) stopAutoLoop(undefined, 'context-change');
       advanceEpochAndResetTransientState();
       setSelectedCommentIds((prev) => prev.filter((id) => activeCommentsById.has(id)));
       setAiSuggestedIds((prev) => {
@@ -600,7 +626,7 @@ export function GradeTab({
     e.preventDefault();
     const trimmed = quickAddText.trim();
     if (!trimmed) {
-      setQuickAddError('กรุณากรอกข้อความคอมเมนต์');
+      setQuickAddError('ใส่ข้อความคอมเมนต์ก่อน');
       return;
     }
 
@@ -752,7 +778,7 @@ export function GradeTab({
     clearLoopTimers();
     if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
     if (gradedKeysRef.current.has(nextKey)) {
-      stopAutoLoop({ notice: 'ตรวจครบวนกลับคนเดิมแล้ว — หยุดอัตโนมัติ', tone: 'success' });
+      stopAutoLoop({ notice: 'ตรวจครบวนกลับคนเดิมแล้ว หยุดอัตโนมัติ', tone: 'success' }, 'already-graded');
       return;
     }
     resetStudentState();
@@ -782,7 +808,7 @@ export function GradeTab({
 
     if (evalAttachments.length === 0) {
       if (!canAutoFetch || !onFetchClassroomFiles) {
-        if (autoAdvance) stopAutoLoop();
+        if (autoAdvance) stopAutoLoop(undefined, 'cannot-auto-fetch');
         return;
       }
       setIsFetchingFiles(true);
@@ -792,7 +818,7 @@ export function GradeTab({
         const fetched = await onFetchClassroomFiles();
         if (epoch !== requestEpochRef.current) {
           if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-            stopAutoLoop();
+            stopAutoLoop(undefined, 'epoch-stale-fetch');
           }
           return;
         }
@@ -800,7 +826,7 @@ export function GradeTab({
         if (!fetched.ok || fetched.attachments.length === 0) {
           const msg = fetched.ok ? 'ไม่พบไฟล์งานบนหน้า Classroom' : fetched.error;
           setAttachmentError(msg);
-          if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' });
+          if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' }, fetched.ok ? 'no-files' : 'fetch-error');
           return;
         }
         appendAttachmentsWithCap(fetched.attachments);
@@ -808,14 +834,14 @@ export function GradeTab({
       } catch (err) {
         if (epoch !== requestEpochRef.current) {
           if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-            stopAutoLoop();
+            stopAutoLoop(undefined, 'epoch-stale-fetch-catch');
           }
           return;
         }
         setIsFetchingFiles(false);
         const msg = err instanceof Error ? err.message : 'ไม่สามารถดึงไฟล์จากหน้า Classroom ได้';
         setAttachmentError(msg);
-        if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' });
+        if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' }, 'fetch-exception');
         return;
       }
     }
@@ -837,7 +863,7 @@ export function GradeTab({
 
       if (epoch !== requestEpochRef.current) {
         if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-          stopAutoLoop();
+          stopAutoLoop(undefined, 'epoch-stale-eval');
         }
         return;
       }
@@ -860,14 +886,6 @@ export function GradeTab({
       setSelectedCommentIds(mergedSelectedIds);
       setIsEvaluating(false);
 
-      if (!autoAdvance || !autoLoopRef.current || runId !== loopRunIdRef.current) {
-        return;
-      }
-
-      if (startedStudentKey) {
-        gradedKeysRef.current.add(startedStudentKey);
-      }
-
       const nextSelectedComments = mergedSelectedIds
         .map((id) => activeCommentsById.get(id))
         .filter((comment): comment is CommentItem => Boolean(comment));
@@ -878,9 +896,28 @@ export function GradeTab({
         manualScoreOverride: null,
         extraDeduction: isLatePenaltyApplied ? latePenaltyPoints : 0,
       });
+
+      if (!autoAdvance || !autoLoopRef.current || runId !== loopRunIdRef.current) {
+        recordLogEntry({
+          statusSnapshot: classroomStatusRef.current,
+          score: nextScore.score,
+          comments: nextSelectedComments,
+          aiSummary: result.summary,
+          source: 'ai',
+          fillOk: true,
+        });
+        return;
+      }
+
+      if (startedStudentKey) {
+        gradedKeysRef.current.add(startedStudentKey);
+      }
+
       const nextCommentText = fillCommentEnabled
         ? formatCommentText(nextSelectedComments, bank.preferences.separator, extraNote)
         : '';
+      const startedStatus = classroomStatusRef.current;
+      const requestedAutoPost = fillCommentEnabled && Boolean(bank.preferences.autoPostComment);
 
       setIsApplying(true);
       try {
@@ -888,8 +925,20 @@ export function GradeTab({
           score: nextScore.score,
           commentText: nextCommentText,
           commentFillMode: bank.preferences.commentFillMode,
-          autoPostComment: fillCommentEnabled && Boolean(bank.preferences.autoPostComment),
+          autoPostComment: requestedAutoPost,
           autoNextStudent: true,
+        });
+        const fillOk =
+          outcome.result.gradeFilled &&
+          (!requestedAutoPost || Boolean(outcome.result.commentPosted));
+        recordLogEntry({
+          statusSnapshot: startedStatus,
+          score: nextScore.score,
+          comments: nextSelectedComments,
+          aiSummary: result.summary,
+          source: 'auto-loop',
+          fillOk,
+          fillNotice: fillOk ? undefined : outcome.notice,
         });
         if (!autoLoopRef.current || runId !== loopRunIdRef.current) {
           return;
@@ -898,13 +947,16 @@ export function GradeTab({
         setActionNotice({ notice: outcome.notice, tone: outcome.tone });
 
         if (!outcome.result.gradeFilled || outcome.result.movedToNextStudent !== true) {
-          stopAutoLoop({
-            notice:
-              outcome.result.gradeFilled && outcome.result.movedToNextStudent === false
-                ? 'ตรวจต่อเนื่องครบทุกคนแล้ว'
-                : outcome.notice,
-            tone: outcome.tone,
-          });
+          stopAutoLoop(
+            {
+              notice:
+                outcome.result.gradeFilled && outcome.result.movedToNextStudent === false
+                  ? 'ตรวจต่อเนื่องครบทุกคนแล้ว'
+                  : outcome.notice,
+              tone: outcome.tone,
+            },
+            outcome.result.gradeFilled ? 'no-next-student' : 'grade-not-filled',
+          );
           return;
         }
 
@@ -916,22 +968,28 @@ export function GradeTab({
           // shortcut: 8s wait for Classroom SPA student transition; stops loop cleanly if stuck.
           loopTimeoutRef.current = setTimeout(() => {
             if (autoLoopRef.current && runId === loopRunIdRef.current) {
-              stopAutoLoop({ notice: 'ไม่พบการเปลี่ยนนักเรียนคนถัดไป — หยุดตรวจต่อเนื่อง', tone: 'warning' });
+              stopAutoLoop(
+                { notice: 'หน้าเว็บไม่เปลี่ยนไปคนถัดไป หยุดตรวจต่อเนื่อง', tone: 'warning' },
+                'next-student-timeout',
+              );
             }
           }, 8000);
         }
       } catch (applyErr) {
         if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
         setIsApplying(false);
-        stopAutoLoop({
-          notice: applyErr instanceof Error ? applyErr.message : 'ไม่สามารถกรอกลง Classroom ได้',
-          tone: 'error',
-        });
+        stopAutoLoop(
+          {
+            notice: applyErr instanceof Error ? applyErr.message : 'ไม่สามารถกรอกลง Classroom ได้',
+            tone: 'error',
+          },
+          'apply-error',
+        );
       }
     } catch (err) {
       if (epoch !== requestEpochRef.current) {
         if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-          stopAutoLoop();
+          stopAutoLoop(undefined, 'epoch-stale-eval-catch');
         }
         return;
       }
@@ -939,7 +997,7 @@ export function GradeTab({
       setAiError(msg);
       setIsEvaluating(false);
       if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-        stopAutoLoop({ notice: msg, tone: 'error' });
+        stopAutoLoop({ notice: msg, tone: 'error' }, 'eval-error');
       }
     } finally {
       if (evalAbortRef.current === controller) {
@@ -973,7 +1031,7 @@ export function GradeTab({
   };
 
   const handleStopAutoLoop = () => {
-    stopAutoLoop({ notice: 'หยุดตรวจต่อเนื่องแล้ว', tone: 'warning' });
+    stopAutoLoop({ notice: 'หยุดตรวจต่อเนื่องแล้ว', tone: 'warning' }, 'user-stop');
   };
 
   const handleUseSuggestedNote = (note: string) => {
@@ -988,24 +1046,119 @@ export function GradeTab({
 
   const fillCommentEnabled = bank.preferences.fillCommentEnabled !== false;
 
+  const formatDeductionLabels = (comments: CommentItem[]): string[] => {
+    const items = comments.map((c) => {
+      if (c.scoreMode === 'deduct') return `${c.text} (-${c.scoreValue})`;
+      if (c.scoreMode === 'add') return `${c.text} (+${c.scoreValue})`;
+      if (c.scoreMode === 'set') return `${c.text} (=${c.scoreValue})`;
+      return c.text;
+    });
+    if (isLatePenaltyApplied && latePenaltyPoints > 0) {
+      items.push(`ส่งช้า (-${latePenaltyPoints})`);
+    }
+    return items;
+  };
+
+  const recordLogEntry = (args: {
+    statusSnapshot: ClassroomStatus;
+    score: number | null;
+    comments: CommentItem[];
+    aiSummary?: string;
+    source: GradingLogSource;
+    fillOk: boolean;
+    fillNotice?: string;
+  }) => {
+    if (!onRecordGradingLog) return;
+    const courseLabel =
+      args.statusSnapshot.courseTitle?.trim() || activeSubject?.name || 'ไม่ระบุห้อง';
+    const assignmentLabel =
+      args.statusSnapshot.assignmentTitle?.trim() || activeAssignment?.name || 'ไม่ระบุใบงาน';
+    const fallbackName = args.statusSnapshot.studentKey?.split('|')[1]?.trim() || '';
+    const studentName =
+      args.statusSnapshot.studentName?.trim() || fallbackName || 'นักเรียน (ไม่ระบุชื่อ)';
+    onRecordGradingLog(
+      createGradingLogEntry({
+        courseLabel,
+        assignmentLabel,
+        studentKey: args.statusSnapshot.studentKey,
+        studentName,
+        studentUrl: args.statusSnapshot.studentUrl ?? null,
+        score: args.score,
+        maxScore: effectiveMaxScore,
+        deductions: formatDeductionLabels(args.comments),
+        aiSummary: args.aiSummary,
+        source: args.source,
+        fillOk: args.fillOk,
+        fillNotice: args.fillNotice,
+        isLate: Boolean(args.statusSnapshot.isLateSubmission),
+      }),
+    );
+  };
+
+  const activeGroupKey = useMemo(() => {
+    const course = classroomStatus.courseTitle?.trim() || activeSubject?.name || 'ไม่ระบุห้อง';
+    const assignment =
+      classroomStatus.assignmentTitle?.trim() || activeAssignment?.name || 'ไม่ระบุใบงาน';
+    return buildLogGroupKey(course, assignment);
+  }, [classroomStatus.courseTitle, classroomStatus.assignmentTitle, activeSubject?.name, activeAssignment?.name]);
+
+  const activeGroupLogStats = useMemo(() => {
+    let count = 0;
+    let review = 0;
+    for (const entry of gradingLogs) {
+      if (entry.groupKey === activeGroupKey) {
+        count += 1;
+        if (entry.needsReview) review += 1;
+      }
+    }
+    return { count, review };
+  }, [gradingLogs, activeGroupKey]);
+
   const handleApplyToClassroom = async () => {
     if (isApplying) return;
     const epoch = requestEpochRef.current;
+    const startedStatus = classroomStatusRef.current;
+    const appliedScore = scoreResult.score;
+    const appliedComments = selectedComments;
+    const appliedSummary = aiResult?.summary;
+    const requestedAutoPost = fillCommentEnabled && Boolean(bank.preferences.autoPostComment);
     setIsApplying(true);
     try {
       const outcome = await onApplyToClassroom({
-        score: scoreResult.score,
+        score: appliedScore,
         commentText: fillCommentEnabled ? previewText : '',
         commentFillMode: bank.preferences.commentFillMode,
-        autoPostComment: fillCommentEnabled && Boolean(bank.preferences.autoPostComment),
+        autoPostComment: requestedAutoPost,
         autoNextStudent: Boolean(bank.preferences.autoNextStudent),
+      });
+      const fillOk =
+        outcome.result.gradeFilled &&
+        (!requestedAutoPost || Boolean(outcome.result.commentPosted));
+      recordLogEntry({
+        statusSnapshot: startedStatus,
+        score: appliedScore,
+        comments: appliedComments,
+        aiSummary: appliedSummary,
+        source: 'manual',
+        fillOk,
+        fillNotice: fillOk ? undefined : outcome.notice,
       });
       if (epoch !== requestEpochRef.current) return;
       setActionNotice({ notice: outcome.notice, tone: outcome.tone });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถกรอกลง Classroom ได้';
+      recordLogEntry({
+        statusSnapshot: startedStatus,
+        score: appliedScore,
+        comments: appliedComments,
+        aiSummary: appliedSummary,
+        source: 'manual',
+        fillOk: false,
+        fillNotice: msg,
+      });
       if (epoch !== requestEpochRef.current) return;
       setActionNotice({
-        notice: err instanceof Error ? err.message : 'ไม่สามารถกรอกลง Classroom ได้',
+        notice: msg,
         tone: 'error',
       });
     } finally {
@@ -1050,7 +1203,7 @@ export function GradeTab({
                 disabled={sortedSubjects.length === 0}
               >
                 {sortedSubjects.length === 0 ? (
-                  <option value="">— ยังไม่มีรายวิชา —</option>
+                  <option value="">ยังไม่มีรายวิชา</option>
                 ) : (
                   sortedSubjects.map((subject) => (
                     <option key={subject.id} value={subject.id}>
@@ -1074,7 +1227,7 @@ export function GradeTab({
                 }
                 disabled={!activeSubject}
               >
-                <option value="">— ไม่ระบุใบงาน —</option>
+                <option value="">ไม่ระบุใบงาน</option>
                 {subjectAssignments.map((assignment) => (
                   <option key={assignment.id} value={assignment.id}>
                     {assignment.name}
@@ -1088,6 +1241,17 @@ export function GradeTab({
             <span className={`status-pill status-pill--${statusPill.tone}`}>
               {statusPill.label}
             </span>
+            <button
+              type="button"
+              className={`history-trigger-btn tabular-num${activeGroupLogStats.review > 0 ? ' history-trigger-btn--alert' : ''}`}
+              onClick={() => setHistoryOpen(true)}
+            >
+              {activeGroupLogStats.count === 0
+                ? 'ประวัติ'
+                : activeGroupLogStats.review > 0
+                  ? `ประวัติ (${activeGroupLogStats.count} · เช็ก ${activeGroupLogStats.review})`
+                  : `ประวัติ (${activeGroupLogStats.count})`}
+            </button>
           </div>
 
           {classroomStatus.isLateSubmission ? (
@@ -1389,7 +1553,7 @@ export function GradeTab({
             <label htmlFor="grade-comment-preview" className="field-label">
               {fillCommentEnabled
                 ? 'ข้อความคอมเมนต์ที่จะกรอก'
-                : 'ข้อความคอมเมนต์ (ปิดส่งคอมเมนต์ — กรอกเฉพาะคะแนน)'}
+                : 'ข้อความคอมเมนต์ (ปิดส่งคอมเมนต์ กรอกเฉพาะคะแนน)'}
             </label>
             {isPreviewCustom ? (
               <button
@@ -1406,7 +1570,7 @@ export function GradeTab({
           </div>
           <textarea
             id="grade-comment-preview"
-            rows={3}
+            rows={fillCommentEnabled ? 3 : 1}
             className={`textarea${fillCommentEnabled ? '' : ' textarea--muted'}`}
             placeholder="เลือกคอมเมนต์ด้านบน หรือพิมพ์ข้อความที่ต้องการ..."
             value={previewText}
@@ -1485,7 +1649,7 @@ export function GradeTab({
             type="button"
             className="btn btn-ghost"
             onClick={() => {
-              if (autoLoopRef.current) stopAutoLoop();
+              if (autoLoopRef.current) stopAutoLoop(undefined, 'manual-reset');
               resetStudentState();
             }}
           >
@@ -1493,6 +1657,19 @@ export function GradeTab({
           </button>
         </div>
       </footer>
+
+      <HistoryDrawer
+        open={historyOpen}
+        entries={gradingLogs}
+        activeGroupKey={activeGroupKey}
+        onClose={() => setHistoryOpen(false)}
+        onOpenStudentUrl={(url) =>
+          onNavigateClassroomUrl ? onNavigateClassroomUrl(url) : false
+        }
+        onCopyText={onCopyText}
+        onDownloadFile={onDownloadFile}
+        onClearGroup={(groupKey) => onClearGradingLogGroup?.(groupKey)}
+      />
     </div>
   );
 }
