@@ -33,6 +33,7 @@ describe('mcp-bridge server (HTTP + MCP JSON-RPC)', () => {
     const healthDisallowed = await fetch(`${url}/health`, {
       headers: { Origin: 'https://evil.example.com' },
     });
+    expect(healthDisallowed.status).toBe(403);
     expect(healthDisallowed.headers.get('access-control-allow-origin')).toBeNull();
 
     // 2. Chrome Side Panel submits screenshot + .py file + active comments
@@ -196,5 +197,66 @@ describe('mcp-bridge server (HTTP + MCP JSON-RPC)', () => {
 
     const pollAfterCancel = await fetch(`${url}/submissions/${jobId}`);
     expect(await pollAfterCancel.json()).toEqual({ status: 'cancelled' });
+  });
+
+  it('records diagnostic events on POST /events and exposes them via GET /events', async () => {
+    const bridge = createBridgeServer({ port: 0 });
+    const { url } = await bridge.start();
+    cleanups.push(() => bridge.stop());
+
+    const postRes = await fetch(`${url}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reason: 'no-files',
+        notice: 'ไม่พบไฟล์งานบนหน้า Classroom',
+        tone: 'error',
+        studentKey: 'stu-2',
+      }),
+    });
+    expect(postRes.status).toBe(201);
+
+    const getRes = await fetch(`${url}/events`);
+    expect(getRes.status).toBe(200);
+    const data = (await getRes.json()) as { events: Array<Record<string, unknown>> };
+    expect(data.events).toHaveLength(1);
+    expect(data.events[0]).toMatchObject({
+      reason: 'no-files',
+      notice: 'ไม่พบไฟล์งานบนหน้า Classroom',
+      tone: 'error',
+      studentKey: 'stu-2',
+    });
+  });
+
+  it('blocks cross-origin CSRF POSTs, non-JSON Content-Type, and browser Origin on internal /bridge/* routes', async () => {
+    const bridge = createBridgeServer({ port: 0 });
+    const { url } = await bridge.start();
+    cleanups.push(() => bridge.stop());
+
+    // Disallowed web Origin -> 403
+    const evilPost = await fetch(`${url}/submissions`, {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attachments: [] }),
+    });
+    expect(evilPost.status).toBe(403);
+
+    // Simple-request Content-Type: text/plain -> 415
+    const plainPost = await fetch(`${url}/submissions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ attachments: [] }),
+    });
+    expect(plainPost.status).toBe(415);
+
+    // Browser Origin on internal /bridge/pending -> 403 even for localhost/chrome-extension
+    const bridgeWithOrigin = await fetch(`${url}/bridge/pending`, {
+      headers: { Origin: 'http://localhost:3000' },
+    });
+    expect(bridgeWithOrigin.status).toBe(403);
+
+    // Malformed percent-encoding in jobId -> 400 (not 500)
+    const badPath = await fetch(`${url}/submissions/%E0%A4%A`);
+    expect(badPath.status).toBe(400);
   });
 });

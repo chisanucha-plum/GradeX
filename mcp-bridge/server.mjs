@@ -8,9 +8,13 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_PORT = 18765;
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const MAX_EVENT_BODY_BYTES = 8 * 1024;
+const MAX_EVENT_FIELD_LEN = 500;
 const MAX_JOBS = 10;
+const MAX_EVENTS = 30;
 const ALLOWED_ORIGIN_RE =
   /^(?:chrome-extension:\/\/[a-z]{32}|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/i;
+const ALLOWED_HOST_RE = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
 
 function resolvePort(override) {
   if (override !== undefined) return override;
@@ -33,13 +37,19 @@ function sanitizeFilename(raw, index, mimeType) {
   return `${index + 1}-${safe}${ext}`;
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  if (!contentType.startsWith('application/json')) {
+    return Promise.reject(
+      Object.assign(new Error('Content-Type must be application/json'), { statusCode: 415 }),
+    );
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on('data', (chunk) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
         req.destroy();
         return;
@@ -56,6 +66,18 @@ function readJsonBody(req) {
     });
     req.on('error', reject);
   });
+}
+
+function decodePathSegment(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw Object.assign(new Error('Invalid URL encoding'), { statusCode: 400 });
+  }
+}
+
+function trimEventField(value) {
+  return typeof value === 'string' ? value.slice(0, MAX_EVENT_FIELD_LEN) : null;
 }
 
 function setCorsHeaders(req, res) {
@@ -94,6 +116,8 @@ export function createBridgeServer(options = {}) {
   const jobOrder = [];
   /** @type {Array<(job: any) => void>} */
   const waiters = [];
+  /** @type {Array<Record<string, unknown>>} */
+  const events = [];
 
   function cleanupJobDir(job) {
     if (job?.jobDir) {
@@ -257,15 +281,30 @@ export function createBridgeServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    setCorsHeaders(req, res);
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      res.end();
+    const reqHost = req.headers.host;
+    if (typeof reqHost === 'string' && !ALLOWED_HOST_RE.test(reqHost)) {
+      sendJson(res, 403, { error: 'Forbidden host' });
       return;
     }
 
     const reqUrl = new URL(req.url || '/', `http://${host}`);
     const pathname = reqUrl.pathname;
+    const origin = req.headers.origin;
+    const isInternalBridgeRoute = pathname.startsWith('/bridge/');
+
+    if (typeof origin === 'string') {
+      if (isInternalBridgeRoute || !ALLOWED_ORIGIN_RE.test(origin)) {
+        sendJson(res, 403, { error: 'Forbidden origin' });
+        return;
+      }
+      setCorsHeaders(req, res);
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
 
     try {
       if (req.method === 'GET' && pathname === '/health') {
@@ -279,6 +318,25 @@ export function createBridgeServer(options = {}) {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/events') {
+        sendJson(res, 200, { events });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/events') {
+        const body = await readJsonBody(req, MAX_EVENT_BODY_BYTES);
+        events.push({
+          at: new Date().toISOString(),
+          reason: trimEventField(body?.reason) ?? 'unknown',
+          notice: trimEventField(body?.notice),
+          tone: trimEventField(body?.tone),
+          studentKey: trimEventField(body?.studentKey),
+        });
+        while (events.length > MAX_EVENTS) events.shift();
+        sendJson(res, 201, { ok: true });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/submissions') {
         const body = await readJsonBody(req);
         const job = createJob(body);
@@ -288,7 +346,7 @@ export function createBridgeServer(options = {}) {
 
       const subMatch = pathname.match(/^\/submissions\/([^/]+)$/);
       if (subMatch) {
-        const jobId = decodeURIComponent(subMatch[1]);
+        const jobId = decodePathSegment(subMatch[1]);
         if (req.method === 'GET') {
           const job = jobs.get(jobId);
           if (!job) {
@@ -321,7 +379,7 @@ export function createBridgeServer(options = {}) {
 
       const resultMatch = pathname.match(/^\/bridge\/submissions\/([^/]+)\/result$/);
       if (req.method === 'POST' && resultMatch) {
-        const jobId = decodeURIComponent(resultMatch[1]);
+        const jobId = decodePathSegment(resultMatch[1]);
         const body = await readJsonBody(req);
         const submitted = submitGradingResult(jobId, body);
         sendJson(res, submitted.ok ? 200 : 400, submitted);
@@ -389,7 +447,7 @@ const MCP_TOOLS = [
   {
     name: 'get_pending_submission',
     description:
-      'Fetch the latest student submission queued from the Classroom Grading Helper Chrome Side Panel (includes screenshot images, file paths, code text, rubric, and active comment bank IDs).',
+      'Fetch the latest student submission queued from the GradeX Chrome Side Panel (includes screenshot images, file paths, code text, rubric, and active comment bank IDs).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -472,7 +530,7 @@ export async function handleMcpJsonRpc(message, bridge) {
             content: [
               {
                 type: 'text',
-                text: 'ยังไม่มีงานที่รอตรวจ กรุณากดปุ่ม "ส่งให้ Antigravity ประเมิน" ใน Side Panel ของ Chrome ก่อน',
+                text: 'ยังไม่มีงานที่รอตรวจ กดปุ่ม "ส่งให้ Antigravity ประเมิน" ใน Side Panel ของ Chrome ก่อน',
               },
             ],
           },

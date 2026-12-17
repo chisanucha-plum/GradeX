@@ -28,7 +28,7 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 
 function formatBridgeNetworkError(err: unknown): string {
   if (err instanceof TypeError) {
-    return 'ไม่สามารถเชื่อมต่อ Antigravity MCP Bridge ได้ — กรุณาเปิด Antigravity และโหลด MCP Server (classroom-grader) ใหม่';
+    return 'เชื่อมต่อ Antigravity MCP ไม่ได้ เปิด Antigravity แล้วโหลด MCP Server (classroom-grader) ใหม่';
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -124,7 +124,7 @@ export async function evaluateWithMcpBridge(args: {
   timeoutMs?: number;
 }): Promise<AiEvaluationResult> {
   if (args.attachments.length === 0) {
-    throw new Error('กรุณาแคปหน้าจอหรือแนบไฟล์งานอย่างน้อย 1 รายการก่อนส่งให้ Antigravity');
+    throw new Error('แคปหน้าจอหรือแนบไฟล์งานอย่างน้อย 1 ไฟล์ก่อนส่งให้ Antigravity');
   }
   if (args.signal?.aborted) {
     throw createAbortError();
@@ -222,8 +222,26 @@ export async function evaluateWithMcpBridge(args: {
     }
 
     cancelRemoteJob();
-    throw new Error('หมดเวลารอผลจาก Antigravity — กรุณาพิมพ์ "ตรวจ" ในแชตแล้วลองใหม่อีกครั้ง');
+    throw new Error('หมดเวลารอผลจาก Antigravity พิมพ์ "ตรวจ" ในแชตแล้วลองใหม่');
   } finally {
     args.signal?.removeEventListener('abort', cancelRemoteJob);
   }
+}
+
+export function reportBridgeEvent(
+  config: AiConfig,
+  event: { reason: string; notice?: string; tone?: string; studentKey?: string | null },
+  fetchFn?: typeof fetch,
+): void {
+  if (config.provider !== 'mcp') return;
+  const fetchImpl = fetchFn ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!fetchImpl) return;
+  const baseUrl = normalizeBridgeUrl(config.mcpBridgeUrl);
+  void Promise.resolve(
+    fetchImpl(`${baseUrl}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(event),
+    }),
+  ).catch(() => {});
 }

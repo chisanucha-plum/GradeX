@@ -1649,9 +1649,10 @@ function AiSettingsSection({
             type="button"
             className={`segmented-btn${draft.provider === 'local' ? ' segmented-btn--active' : ''}`}
             aria-pressed={draft.provider === 'local'}
+            title="Ollama / LM Studio"
             onClick={() => handleProviderChange('local')}
           >
-            Local AI (Ollama / LM Studio)
+            Local AI
           </button>
           <button
             type="button"
@@ -1733,8 +1734,8 @@ function AiSettingsSection({
           </div>
 
           <div className="tip-box">
-            ไม่ต้องใช้ API Key — แคปภาพหรือแนบไฟล์แล้วกดส่ง จากนั้นพิมพ์{' '}
-            <code className="tip-code">ตรวจ</code> ในแชต Antigravity เพื่อให้ตรวจภาพ/โค้ดและติ๊กคอมเมนต์ให้โดยอัตโนมัติ
+            ไม่ต้องใช้ API Key แคปภาพหรือแนบไฟล์แล้วกดส่ง จากนั้นพิมพ์{' '}
+            <code className="tip-code">ตรวจ</code> ในแชต Antigravity เพื่อตรวจและติ๊กคอมเมนต์ให้
           </div>
         </div>
       ) : (
@@ -1783,9 +1784,8 @@ function AiSettingsSection({
           </div>
 
           <div className="tip-box">
-            <strong>คำแนะนำสำหรับ Windows (Ollama):</strong> ตั้งค่า Environment Variable{' '}
-            <code className="tip-code">OLLAMA_ORIGINS=*</code> แล้วรีสตาร์ท Ollama
-            เพื่อให้ Chrome Extension เรียกใช้งานได้โดยไม่ติด CORS
+            <strong>Ollama บน Windows:</strong> ตั้งค่า{' '}
+            <code className="tip-code">OLLAMA_ORIGINS=*</code> แล้วรีสตาร์ท Ollama เพื่อไม่ให้ติด CORS
           </div>
         </div>
       )}
@@ -1962,7 +1962,7 @@ function GeneralBackupSection({
       parsed = JSON.parse(rawText);
     } catch {
       setBackupNotice({
-        message: 'ไฟล์ JSON ไม่ถูกต้อง: ไม่สามารถแปลงรูปแบบ JSON ได้',
+        message: 'ไฟล์ JSON ไม่ถูกต้อง อ่านโครงสร้างไม่ได้',
         tone: 'error',
       });
       return;
@@ -2094,7 +2094,7 @@ function GeneralBackupSection({
             checked={bank.preferences.autoLatePenaltyEnabled ?? true}
             onChange={(e) => updatePreferences({ autoLatePenaltyEnabled: e.target.checked })}
           />
-          <span>หักคะแนนอัตโนมัติเมื่อส่งช้า (Done late) — ไม่เติมข้อความในคอมเมนต์</span>
+          <span>หักคะแนนอัตโนมัติเมื่อส่งช้า (Done late) โดยไม่เพิ่มข้อความในคอมเมนต์</span>
         </label>
 
         <div>

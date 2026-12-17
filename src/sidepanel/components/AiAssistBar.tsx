@@ -32,7 +32,7 @@ interface AiAssistBarProps {
 }
 
 const ACCEPTED_FILE_EXTENSIONS =
-  '.png,.jpg,.jpeg,.webp,.pdf,.py,.c,.cpp,.h,.hpp,.java,.js,.jsx,.ts,.tsx,.html,.css,.sql,.json,.md,.txt,.csv,.xml,.yaml,.yml';
+  '.png,.jpg,.jpeg,.webp,.pdf,.py,.ipynb,.c,.cpp,.h,.hpp,.java,.js,.jsx,.ts,.tsx,.html,.css,.sql,.json,.md,.txt,.csv,.xml,.yaml,.yml';
 
 export function isAiConfigured(config: AiConfig): boolean {
   if (config.provider === 'mcp') {
@@ -210,6 +210,7 @@ export function AiAssistBar({
 
           <div
             className={`ai-dropzone${isDragging ? ' ai-dropzone--active' : ''}`}
+            role="region"
             tabIndex={0}
             aria-label="พื้นที่วางไฟล์หรือรูปภาพ Ctrl+V"
             onDragOver={(e) => {
@@ -223,7 +224,7 @@ export function AiAssistBar({
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
           >
-            ลากไฟล์มาวางที่นี่ หรือกด Ctrl+V เพื่อวางภาพหน้าจอ (สูงสุด {ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์)
+            ลากไฟล์มาวาง หรือกด Ctrl+V วางภาพ (สูงสุด {ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์)
           </div>
 
           {attachments.length > 0 ? (
@@ -330,7 +331,7 @@ export function AiAssistBar({
                 <span className="ai-result-count">
                   {aiResult.selectedCommentIds.length > 0
                     ? `แนะนำ ${aiResult.selectedCommentIds.length} รายการ`
-                    : 'ไม่พบข้อสังเกตที่ตรงกับรายการคอมเมนต์'}
+                    : 'ไม่พบจุดหักคะแนนในรายการ'}
                 </span>
               </div>
               <p className="ai-result-summary">{aiResult.summary}</p>

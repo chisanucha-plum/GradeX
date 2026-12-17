@@ -23,6 +23,7 @@ describe('classifyFileKind', () => {
 
     for (const ext of [
       '.py',
+      '.ipynb',
       '.c',
       '.cpp',
       '.h',
@@ -46,6 +47,8 @@ describe('classifyFileKind', () => {
       expect(classifyFileKind(`sample${ext}`, '')).toBe('text');
     }
     expect(classifyFileKind('notes.custom', 'text/plain')).toBe('text');
+    expect(classifyFileKind('colab_file', 'application/vnd.google.colaboratory')).toBe('text');
+    expect(classifyFileKind('nb', 'application/x-ipynb+json')).toBe('text');
   });
 
   it('returns null for unsupported file types', () => {
@@ -184,5 +187,48 @@ describe('bytesToAttachment', () => {
       textContent: 'print("สวัสดี")',
       sizeBytes: pyBytes.byteLength,
     });
+  });
+
+  it('extracts code cells, outputs, errors, and unrun status from .ipynb notebooks while stripping huge base64 images', () => {
+    const bigBase64 = 'A'.repeat(ATTACHMENT_LIMITS.MAX_TEXT_BYTES + 1024);
+    const notebookJson = JSON.stringify({
+      nbformat: 4,
+      cells: [
+        {
+          cell_type: 'code',
+          source: ['total = 100 + 200\n', 'print("Total:", total)'],
+          outputs: [
+            { output_type: 'stream', text: ['Total: 300\n'] },
+            { output_type: 'display_data', data: { 'image/png': bigBase64 } },
+          ],
+        },
+        {
+          cell_type: 'code',
+          source: 'x = 1 / 0',
+          outputs: [{ output_type: 'error', ename: 'ZeroDivisionError', evalue: 'division by zero' }],
+        },
+        {
+          cell_type: 'code',
+          source: 'print("not run")',
+          outputs: [],
+        },
+      ],
+    });
+
+    const att = bytesToAttachment({
+      name: 'midterm.ipynb',
+      mimeType: 'application/vnd.google.colaboratory',
+      bytes: new TextEncoder().encode(notebookJson),
+      existingCount: 0,
+    });
+
+    expect(att.kind).toBe('text');
+    expect(att.textContent).toContain('# Cell 1 [code]');
+    expect(att.textContent).toContain('print("Total:", total)');
+    expect(att.textContent).toContain('Total: 300');
+    expect(att.textContent).toContain('[image output]');
+    expect(att.textContent).not.toContain('AAAAAAAAAA');
+    expect(att.textContent).toContain('ZeroDivisionError: division by zero');
+    expect(att.textContent).toContain('# Output: (ไม่มีผลลัพธ์ / ยังไม่ได้รัน)');
   });
 });

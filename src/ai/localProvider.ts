@@ -24,7 +24,7 @@ function assertNoPdfAttachments(attachments: EvaluationAttachment[]): void {
   );
   if (hasPdf) {
     throw new Error(
-      "Local AI ยังไม่รองรับไฟล์ PDF โดยตรง — แนะนำให้เปิด PDF บนหน้า Classroom แล้วกดปุ่ม 'แคปหน้าจอแท็บนี้' หรือสลับไปใช้ Gemini API ครับ",
+      "Local AI ยังไม่อ่านไฟล์ PDF โดยตรง ให้เปิด PDF บน Classroom แล้วกด 'แคปหน้าจอแท็บนี้' หรือสลับไปใช้ Gemini API",
     );
   }
 }
@@ -104,17 +104,17 @@ function buildRequestBody(args: {
 
 function formatHttpError(status: number, model: string): string {
   if (status === 403) {
-    return 'Local AI ปฏิเสธการเชื่อมต่อ (HTTP 403 / CORS) — หากใช้ Ollama บน Windows ให้ตั้งค่า OLLAMA_ORIGINS=* แล้วรีสตาร์ท Ollama';
+    return 'Local AI ปฏิเสธการเชื่อมต่อ (403/CORS) ถ้าใช้ Ollama ให้ตั้งค่า OLLAMA_ORIGINS=* แล้วรีสตาร์ท Ollama';
   }
   if (status === 404) {
-    return `ไม่พบ endpoint หรือโมเดล "${model}" บน Local AI (HTTP 404) — กรุณาตรวจสอบ Base URL, API Format และชื่อโมเดล`;
+    return `ไม่พบโมเดล "${model}" หรือ URL บน Local AI (404) เช็ก Base URL, รูปแบบ API และชื่อโมเดลอีกครั้ง`;
   }
   return `Local AI ตอบกลับผิดพลาด (HTTP ${status})`;
 }
 
 function formatFetchFailure(err: unknown): string {
   if (err instanceof TypeError) {
-    return 'ไม่สามารถเชื่อมต่อ Local AI ได้ (เซิร์ฟเวอร์ยังไม่เปิดหรือติด CORS) — หากใช้ Ollama ให้ตั้งค่า OLLAMA_ORIGINS=* แล้วรีสตาร์ท Ollama';
+    return 'เชื่อมต่อ Local AI ไม่ได้ (อาจยังไม่เปิดเซิร์ฟเวอร์หรือติด CORS) ถ้าใช้ Ollama ให้ตั้งค่า OLLAMA_ORIGINS=* แล้วรีสตาร์ท Ollama';
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -172,7 +172,7 @@ async function postLocalChat(
   try {
     return await response.json();
   } catch {
-    throw new Error('Local AI ตอบกลับไม่ใช่รูปแบบ JSON ที่ถูกต้อง กรุณาตรวจสอบ Base URL และพอร์ต');
+    throw new Error('Local AI ตอบกลับไม่ใช่ JSON เช็ก Base URL และพอร์ตอีกครั้ง');
   }
 }
 
@@ -192,7 +192,7 @@ export async function evaluateWithLocalAi(args: {
 
   const model = args.config.localModel.trim();
   if (!model) {
-    throw new Error('กรุณาระบุชื่อโมเดล Local AI ในหน้าตั้งค่า AI ก่อนใช้งาน');
+    throw new Error('ใส่ชื่อโมเดล Local AI ในหน้าตั้งค่า AI ก่อน');
   }
 
   const fetchImpl = args.fetchFn ?? fetch;
@@ -235,7 +235,7 @@ export async function testLocalAiConnection(
   if (!model) {
     return {
       ok: false,
-      error: 'กรุณาระบุชื่อโมเดล Local AI ก่อนทดสอบการเชื่อมต่อ',
+      error: 'ใส่ชื่อโมเดล Local AI ก่อนทดสอบ',
     };
   }
 

@@ -19,6 +19,7 @@ const IMAGE_EXTENSION_TO_MIME: Record<string, string> = {
 
 const SUPPORTED_TEXT_EXTENSIONS = new Set([
   '.py',
+  '.ipynb',
   '.c',
   '.cpp',
   '.h',
@@ -40,7 +41,89 @@ const SUPPORTED_TEXT_EXTENSIONS = new Set([
   '.yml',
 ]);
 
-const TEXT_APPLICATION_MIMES = new Set(['application/json', 'application/xml']);
+const TEXT_APPLICATION_MIMES = new Set([
+  'application/json',
+  'application/xml',
+  'application/vnd.google.colaboratory',
+  'application/x-ipynb+json',
+]);
+
+function isNotebookFile(name: string, mimeType: string): boolean {
+  const mime = normalizeMime(mimeType);
+  return (
+    extractExtension(name) === '.ipynb' ||
+    mime === 'application/vnd.google.colaboratory' ||
+    mime === 'application/x-ipynb+json'
+  );
+}
+
+function joinNotebookLines(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string').join('');
+  return '';
+}
+
+// shortcut: strips embedded image/html cell outputs to text markers; add image extraction if assignments grade matplotlib charts.
+function extractNotebookText(rawJson: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return rawJson.slice(0, ATTACHMENT_LIMITS.MAX_TEXT_BYTES);
+  }
+  const cells =
+    typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { cells?: unknown }).cells)
+      ? ((parsed as { cells: unknown[] }).cells)
+      : null;
+  if (!cells) {
+    return rawJson.slice(0, ATTACHMENT_LIMITS.MAX_TEXT_BYTES);
+  }
+
+  const parts: string[] = [];
+  cells.forEach((rawCell, idx) => {
+    if (typeof rawCell !== 'object' || rawCell === null) return;
+    const cell = rawCell as Record<string, unknown>;
+    const cellType = typeof cell.cell_type === 'string' ? cell.cell_type : 'cell';
+    const source = joinNotebookLines(cell.source).trimEnd();
+    const lines = [`# Cell ${idx + 1} [${cellType}]`, source || '(empty)'];
+
+    if (cellType === 'code') {
+      const outputs = Array.isArray(cell.outputs) ? cell.outputs : [];
+      const outTexts: string[] = [];
+      for (const rawOut of outputs) {
+        if (typeof rawOut !== 'object' || rawOut === null) continue;
+        const out = rawOut as Record<string, unknown>;
+        if (out.output_type === 'stream') {
+          const text = joinNotebookLines(out.text).trimEnd();
+          if (text) outTexts.push(text);
+        } else if (out.output_type === 'error') {
+          const ename = typeof out.ename === 'string' ? out.ename : 'Error';
+          const evalue = typeof out.evalue === 'string' ? out.evalue : '';
+          outTexts.push(evalue ? `${ename}: ${evalue}` : ename);
+        } else if (typeof out.data === 'object' && out.data !== null) {
+          const data = out.data as Record<string, unknown>;
+          const plain = joinNotebookLines(data['text/plain']).trimEnd();
+          if (plain) outTexts.push(plain);
+          if (Object.keys(data).some((k) => k.startsWith('image/'))) {
+            outTexts.push('[image output]');
+          }
+        }
+      }
+      lines.push(
+        outTexts.length > 0
+          ? `# Output:\n${outTexts.join('\n')}`
+          : '# Output: (ไม่มีผลลัพธ์ / ยังไม่ได้รัน)',
+      );
+    }
+
+    parts.push(lines.join('\n'));
+  });
+
+  const combined = parts.join('\n\n');
+  return combined.length > ATTACHMENT_LIMITS.MAX_TEXT_BYTES
+    ? `${combined.slice(0, ATTACHMENT_LIMITS.MAX_TEXT_BYTES)}\n... (truncated)`
+    : combined;
+}
 
 function extractExtension(name: string): string {
   const dotIndex = name.lastIndexOf('.');
@@ -131,14 +214,17 @@ function assertValidAttachmentMeta(
   const kind = classifyFileKind(name, rawMimeType);
   if (kind === null) {
     throw new Error(
-      `ไม่รองรับไฟล์ประเภทนี้ (${name}) — รองรับเฉพาะรูปภาพ PNG/JPEG/WEBP, PDF และไฟล์โค้ด/ข้อความ`,
+      `ไม่รองรับไฟล์ ${name} (รองรับรูป PNG/JPEG/WEBP, PDF, .ipynb และไฟล์โค้ด/ข้อความ)`,
     );
   }
+  const isNotebook = isNotebookFile(name, rawMimeType);
   const maxBytes =
-    kind === 'text' ? ATTACHMENT_LIMITS.MAX_TEXT_BYTES : ATTACHMENT_LIMITS.MAX_BINARY_BYTES;
+    kind === 'text' && !isNotebook
+      ? ATTACHMENT_LIMITS.MAX_TEXT_BYTES
+      : ATTACHMENT_LIMITS.MAX_BINARY_BYTES;
   if (sizeBytes > maxBytes) {
     throw new Error(
-      kind === 'text'
+      kind === 'text' && !isNotebook
         ? `ไฟล์ข้อความ "${name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 200 KB)`
         : `ไฟล์ "${name}" มีขนาดใหญ่เกินกำหนด (สูงสุด 4 MB)`,
     );
@@ -160,23 +246,29 @@ export function bytesToAttachment(input: {
     input.existingCount,
   );
 
-  return kind === 'text'
-    ? {
-        id: generateAttachmentId(),
-        name: input.name,
-        kind: 'text',
-        mimeType,
-        sizeBytes,
-        textContent: new TextDecoder('utf-8').decode(input.bytes),
-      }
-    : {
-        id: generateAttachmentId(),
-        name: input.name,
-        kind,
-        mimeType,
-        sizeBytes,
-        base64Data: bytesToBase64(input.bytes),
-      };
+  if (kind === 'text') {
+    const decoded = new TextDecoder('utf-8').decode(input.bytes);
+    const textContent = isNotebookFile(input.name, input.mimeType)
+      ? extractNotebookText(decoded)
+      : decoded;
+    return {
+      id: generateAttachmentId(),
+      name: input.name,
+      kind: 'text',
+      mimeType,
+      sizeBytes,
+      textContent,
+    };
+  }
+
+  return {
+    id: generateAttachmentId(),
+    name: input.name,
+    kind,
+    mimeType,
+    sizeBytes,
+    base64Data: bytesToBase64(input.bytes),
+  };
 }
 
 export async function readFileToAttachment(

@@ -1,4 +1,4 @@
-# ClassGrade Extension
+# GradeX
 
 A local Chrome Side Panel extension for grading Google Classroom submissions without using the Google Classroom API. Pick reusable comments, calculate scores, and fill the Grade and Private Comment boxes directly in the browser.
 

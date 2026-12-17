@@ -54,7 +54,7 @@ function formatGeminiError(err: unknown): string {
     upper.includes('API_KEY_INVALID') ||
     upper.includes('PERMISSION_DENIED')
   ) {
-    return 'Gemini API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน (401/403) — กรุณาตรวจสอบคีย์ในหน้าตั้งค่า AI';
+    return 'Gemini API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน (401/403) เช็กคีย์ในหน้าตั้งค่า AI';
   }
 
   if (
@@ -63,7 +63,7 @@ function formatGeminiError(err: unknown): string {
     upper.includes('RESOURCE_EXHAUSTED') ||
     upper.includes('QUOTA')
   ) {
-    return 'ใช้งาน Gemini API เกินโควต้าหรือถี่เกินไป (429) — กรุณารอสักครู่แล้วลองใหม่';
+    return 'เรียก Gemini API เกินโควตาหรือถี่เกินไป (429) รอสักครู่แล้วลองใหม่';
   }
 
   if (
@@ -73,7 +73,7 @@ function formatGeminiError(err: unknown): string {
     upper.includes('ENOTFOUND') ||
     upper.includes('ECONNREFUSED')
   ) {
-    return 'ไม่สามารถเชื่อมต่อ Gemini API ได้ — กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต';
+    return 'เชื่อมต่อ Gemini API ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่';
   }
 
   return `เกิดข้อผิดพลาดในการเรียก Gemini API: ${message}`;
@@ -114,7 +114,7 @@ export async function evaluateWithGemini(args: {
 }): Promise<AiEvaluationResult> {
   const apiKey = args.config.geminiApiKey.trim();
   if (!apiKey) {
-    throw new Error('กรุณาตั้งค่า Gemini API Key ในหน้าตั้งค่า AI ก่อนใช้งาน');
+    throw new Error('ใส่ Gemini API Key ในหน้าตั้งค่า AI ก่อน');
   }
 
   const client = (args.clientFactory ?? defaultClientFactory)(apiKey);
@@ -167,7 +167,7 @@ export async function testGeminiConnection(
   if (!apiKey) {
     return {
       ok: false,
-      error: 'กรุณากรอก Gemini API Key ก่อนทดสอบการเชื่อมต่อ',
+      error: 'ใส่ Gemini API Key ก่อนทดสอบ',
     };
   }
 

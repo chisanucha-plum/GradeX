@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Classroom Grading Helper",
+  "name": "GradeX",
   "version": "0.1.0",
   "description": "Local Chrome Side Panel assistant for grading Google Classroom submissions with reusable comments, hybrid scoring, and optional AI evaluation.",
   "permissions": ["sidePanel", "storage", "activeTab"],
@@ -20,7 +20,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Classroom Grading Helper",
+    "default_title": "GradeX",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
