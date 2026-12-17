@@ -803,7 +803,9 @@ export function GradeTab({
 
     const epoch = requestEpochRef.current;
     const runId = loopRunIdRef.current;
-    const startedStudentKey = classroomStatusRef.current.studentKey;
+    const startedStatus = classroomStatusRef.current;
+    const startedStudentKey = startedStatus.studentKey;
+    const startedManualScoreOverride = autoAdvance ? null : manualScoreOverride;
     let evalAttachments = attachmentsRef.current;
 
     if (evalAttachments.length === 0) {
@@ -893,13 +895,13 @@ export function GradeTab({
         maxScore: effectiveMaxScore,
         scoringBase,
         selectedComments: nextSelectedComments,
-        manualScoreOverride: null,
+        manualScoreOverride: startedManualScoreOverride,
         extraDeduction: isLatePenaltyApplied ? latePenaltyPoints : 0,
       });
 
       if (!autoAdvance || !autoLoopRef.current || runId !== loopRunIdRef.current) {
         recordLogEntry({
-          statusSnapshot: classroomStatusRef.current,
+          statusSnapshot: startedStatus,
           score: nextScore.score,
           comments: nextSelectedComments,
           aiSummary: result.summary,
@@ -916,7 +918,6 @@ export function GradeTab({
       const nextCommentText = fillCommentEnabled
         ? formatCommentText(nextSelectedComments, bank.preferences.separator, extraNote)
         : '';
-      const startedStatus = classroomStatusRef.current;
       const requestedAutoPost = fillCommentEnabled && Boolean(bank.preferences.autoPostComment);
 
       setIsApplying(true);

@@ -755,6 +755,37 @@ describe('serviceWorker handleRuntimeRequest', () => {
         ),
       ).toEqual({ ok: false });
       expect(update).not.toHaveBeenCalled();
+
+      // Content-script sender (sender.tab set) must also be blocked on NAVIGATE_CLASSROOM_URL
+      let onMessageCb:
+        | ((message: unknown, sender: unknown, sendResponse: (res: unknown) => void) => boolean | void)
+        | undefined;
+      const guardedChrome = createMockChrome({
+        runtime: {
+          onMessage: {
+            addListener: vi.fn((cb) => {
+              onMessageCb = cb;
+            }),
+          },
+          sendMessage: vi.fn(),
+        },
+        tabs: {
+          query,
+          sendMessage: vi.fn(),
+          captureVisibleTab: vi.fn(),
+          update,
+        },
+      });
+      registerBackgroundListeners(guardedChrome);
+      const sendResponse = vi.fn();
+      expect(
+        onMessageCb?.(
+          { type: 'NAVIGATE_CLASSROOM_URL', url: targetUrl },
+          { tab: { id: 12, url: targetUrl } },
+          sendResponse,
+        ),
+      ).toBe(false);
+      expect(update).not.toHaveBeenCalled();
     });
   });
 });

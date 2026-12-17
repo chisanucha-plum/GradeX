@@ -350,6 +350,9 @@ export function HistoryDrawer({
                     {entry.fillNotice && !entry.fillOk ? (
                       <div className="history-detail-line">{`สถานะกรอก: ${entry.fillNotice}`}</div>
                     ) : null}
+                    {entry.deductions.length > 0 ? (
+                      <div className="history-detail-line">{`รายการหัก: ${entry.deductions.join(', ')}`}</div>
+                    ) : null}
                     {entry.aiSummary ? (
                       <div className="history-detail-line">{`สรุป AI: ${entry.aiSummary}`}</div>
                     ) : null}

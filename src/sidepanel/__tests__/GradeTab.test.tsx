@@ -1555,4 +1555,137 @@ describe('GradeTab', () => {
       isLate: true,
     });
   });
+
+  it('snapshots started student and manualScoreOverride during single-student AI eval, and logs source: auto-loop on continuous grading', async () => {
+    const user = userEvent.setup();
+    const onRecordGradingLog = vi.fn();
+    let resolveSlowAi!: (res: { selectedCommentIds: string[]; summary: string }) => void;
+    const slowAi = vi.fn(
+      () =>
+        new Promise<{ selectedCommentIds: string[]; summary: string }>((resolve) => {
+          resolveSlowAi = resolve;
+        }),
+    );
+
+    const statusA = makeReadyClassroomStatus({
+      studentKey: 'stu-A',
+      studentName: 'Student Alpha',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-A',
+      courseTitle: 'ม.4/3',
+      assignmentTitle: 'สอบกลางภาค',
+    });
+    const statusB = makeReadyClassroomStatus({
+      studentKey: 'stu-B',
+      studentName: 'Student Beta',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-B',
+      courseTitle: 'ม.4/3',
+      assignmentTitle: 'สอบกลางภาค',
+    });
+
+    const baseProps = makeProps({
+      classroomStatus: statusA,
+      onEvaluateAi: slowAi,
+      onRecordGradingLog,
+    });
+    const { rerender, unmount } = render(<GradeTab {...baseProps} />);
+
+    // Set manual score override (7) before running single-student AI eval
+    const scoreInput = screen.getByLabelText('คะแนน') as HTMLInputElement;
+    await user.clear(scoreInput);
+    await user.type(scoreInput, '7');
+
+    await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
+    await user.upload(
+      screen.getByTestId('ai-file-input') as HTMLInputElement,
+      new File(['print(1)'], 'a.py', { type: 'text/x-python' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await waitFor(() => expect(slowAi).toHaveBeenCalledTimes(1));
+
+    // Classroom switches to Student Beta while autoResetOnStudentChange is off (resetSignal unchanged)
+    rerender(<GradeTab {...baseProps} classroomStatus={statusB} />);
+    await act(async () => {
+      resolveSlowAi({ selectedCommentIds: [], summary: 'สรุปของ Alpha' });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(onRecordGradingLog).toHaveBeenCalledTimes(1));
+    expect(onRecordGradingLog.mock.calls[0][0]).toMatchObject({
+      studentName: 'Student Alpha',
+      studentKey: 'stu-A',
+      score: 7,
+      source: 'ai',
+      aiSummary: 'สรุปของ Alpha',
+    });
+    unmount();
+
+    // Auto-loop logs source: 'auto-loop' after apply resolves
+    const loopLogSpy = vi.fn();
+    const seed = createSeedGradingBank();
+    const examBank: GradingBankData = {
+      ...seed,
+      preferences: {
+        ...seed.preferences,
+        aiPanelExpanded: true,
+        fillCommentEnabled: false,
+        autoNextStudent: true,
+      },
+    };
+    const mcpConfig: AiConfig = { ...createDefaultAiConfig(), provider: 'mcp' };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true as const,
+      source: 'drive' as const,
+      attachments: [
+        {
+          id: 'att-loop',
+          name: 'code.png',
+          kind: 'image' as const,
+          mimeType: 'image/png',
+          sizeBytes: 64,
+          base64Data: 'AAAA',
+        },
+      ],
+    });
+    const evalLoopMock = vi.fn().mockResolvedValue({
+      selectedCommentIds: [],
+      summary: 'ครบทุกข้อ 10/10',
+    });
+    const applyLoopMock = vi.fn().mockResolvedValue({
+      result: {
+        gradeFilled: true,
+        commentFilled: false,
+        movedToNextStudent: false,
+        gradeSkipped: false,
+        commentSkipped: true,
+        detectedMaxScore: 10,
+      },
+      copiedToClipboard: false,
+      notice: 'กรอกคะแนนแล้ว',
+      tone: 'success' as const,
+    });
+
+    render(
+      <GradeTab
+        {...makeProps({
+          bank: examBank,
+          aiConfig: mcpConfig,
+          classroomStatus: statusA,
+          onFetchClassroomFiles: fetchMock,
+          onEvaluateAi: evalLoopMock,
+          onApplyToClassroom: applyLoopMock,
+          onRecordGradingLog: loopLogSpy,
+          autoLoopSettleMs: 10,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await waitFor(() => expect(loopLogSpy).toHaveBeenCalledTimes(1));
+    expect(loopLogSpy.mock.calls[0][0]).toMatchObject({
+      studentName: 'Student Alpha',
+      source: 'auto-loop',
+      aiSummary: 'ครบทุกข้อ 10/10',
+      fillOk: true,
+    });
+  });
 });

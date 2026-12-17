@@ -616,28 +616,19 @@ export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HT
   return nearbyMatch ?? null;
 }
 
-const STUDENT_PICKER_EXCLUSIONS = [
-  'return',
-  'ส่งคืน',
-  'previous',
-  'next',
-  'ก่อนหน้า',
-  'ถัดไป',
-  'sort',
-  'เรียง',
-  'menu',
-  'เมนู',
-  'filter',
-  'กรอง',
-  'settings',
-  'ตั้งค่า',
-];
+const STUDENT_PICKER_CONTROL_RE =
+  /^(?:(?:return|previous|next|menu|settings|sort(?:\s+by)?|filter(?:\s+by)?)(?:\b|$)|(?:ส่งคืน|ก่อนหน้า|ถัดไป|เมนู|ตั้งค่า|เรียงตาม|เรียงลำดับ|ตัวกรอง))/i;
+
+function isExcludedStudentPickerLabel(text: string): boolean {
+  return STUDENT_PICKER_CONTROL_RE.test(text.trim());
+}
 
 export function detectStudentName(doc: Document): string {
   const selectors = [
     '[data-student-name]',
     '[data-student-id]',
     ...STUDENT_COMBOBOX_SELECTORS.slice(0, 2),
+    'header [aria-haspopup="listbox"], nav [aria-haspopup="listbox"]',
     '[aria-label*="นักเรียน"], [aria-label*="student" i]',
     STUDENT_COMBOBOX_SELECTORS[2],
   ];
@@ -651,18 +642,14 @@ export function detectStudentName(doc: Document): string {
         const selected = (el as HTMLSelectElement).selectedOptions?.[0]?.textContent
           ?.replace(/\s+/g, ' ')
           .trim();
-        if (selected && !STUDENT_PICKER_EXCLUSIONS.some((t) => selected.toLowerCase().includes(t))) {
+        if (selected && !isExcludedStudentPickerLabel(selected)) {
           return selected;
         }
         continue;
       }
 
       const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-      if (
-        text.length >= 2 &&
-        text.length <= 120 &&
-        !STUDENT_PICKER_EXCLUSIONS.some((t) => text.toLowerCase().includes(t))
-      ) {
+      if (text.length >= 2 && text.length <= 120 && !isExcludedStudentPickerLabel(text)) {
         return text;
       }
 

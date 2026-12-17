@@ -133,9 +133,10 @@ describe('HistoryDrawer', () => {
     expect(screen.queryByText('Patcharada')).not.toBeInTheDocument();
     await user.clear(search);
 
-    // Expand row to inspect AI summary & review reasons
+    // Expand row to inspect AI summary, deductions, & review reasons
     await user.click(screen.getByRole('button', { name: /Somchai Test/ }));
     expect(screen.getByText(/ไม่มีภาพโค้ดในไฟล์แนบ/)).toBeInTheDocument();
+    expect(screen.getByText(/รายการหัก: ไม่ส่งภาพโค้ด \(-5\), ส่งช้า \(-2\)/)).toBeInTheDocument();
     expect(screen.getByText(/กรอก\/โพสต์ไม่สำเร็จ/)).toBeInTheDocument();
 
     // Jump to student page

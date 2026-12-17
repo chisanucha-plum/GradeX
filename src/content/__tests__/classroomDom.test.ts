@@ -1554,11 +1554,28 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     const noPickerDoc = createDoc(`
       <header>
         <button aria-haspopup="listbox">Sort by status</button>
+        <button aria-haspopup="listbox">เรียงตามสถานะ</button>
+        <button aria-haspopup="listbox">ตัวกรอง</button>
         <button>Return</button>
       </header>
     `);
     const s3 = inspectClassroomPage(noPickerDoc, href);
     expect(s3.studentName).toBeNull();
+
+    // Real Thai names containing 'กรอง' or 'เรียง' and Wiz <div role="button" aria-haspopup="listbox"> must NOT be dropped
+    const thaiNameDoc1 = createDoc(`
+      <header>
+        <div role="button" aria-haspopup="listbox">กรองแก้ว สุขใจ</div>
+      </header>
+    `);
+    expect(inspectClassroomPage(thaiNameDoc1, href).studentName).toBe('กรองแก้ว สุขใจ');
+
+    const thaiNameDoc2 = createDoc(`
+      <header>
+        <div role="combobox">บุญเรียง ใจดี</div>
+      </header>
+    `);
+    expect(inspectClassroomPage(thaiNameDoc2, href).studentName).toBe('บุญเรียง ใจดี');
 
     const offline = inspectClassroomPage(comboboxDoc, 'https://example.com/');
     expect(offline.studentName).toBeNull();
