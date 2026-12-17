@@ -11,6 +11,7 @@ import {
   captureActiveTabScreenshot,
   fetchClassroomFiles,
   getClassroomStatus,
+  navigateClassroomUrl,
   subscribeClassroomUpdates,
 } from '../chromeBridge';
 
@@ -69,7 +70,7 @@ describe('chromeBridge', () => {
 
       expect(res).toEqual({
         ok: false,
-        error: 'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ',
+        error: 'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน',
       });
     });
   });
@@ -643,6 +644,18 @@ describe('chromeBridge', () => {
 
       const failed = await fetchClassroomFiles(vi.fn().mockRejectedValue(new Error('offline')));
       expect(failed.ok).toBe(false);
+    });
+  });
+
+  describe('navigateClassroomUrl', () => {
+    it('forwards NAVIGATE_CLASSROOM_URL and returns boolean ok status', async () => {
+      const url = 'https://classroom.google.com/u/0/g/tg/C1/A2/stu1';
+      const sender = vi.fn().mockResolvedValue({ ok: true });
+      expect(await navigateClassroomUrl(url, sender)).toBe(true);
+      expect(sender).toHaveBeenCalledWith({ type: 'NAVIGATE_CLASSROOM_URL', url });
+
+      expect(await navigateClassroomUrl(url, vi.fn().mockResolvedValue({ ok: false }))).toBe(false);
+      expect(await navigateClassroomUrl(url, vi.fn().mockRejectedValue(new Error('err')))).toBe(false);
     });
   });
 });

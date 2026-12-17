@@ -30,7 +30,7 @@ interface RuntimeEventSource {
 }
 
 const CAPTURE_FALLBACK_ERROR =
-  'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ';
+  'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน';
 
 const CLIPBOARD_COPIED_SUFFIX = ' (คัดลอกแล้ว Ctrl+V)';
 
@@ -258,6 +258,22 @@ export async function fetchClassroomFiles(
     return { ok: false, error: CAPTURE_FALLBACK_ERROR };
   } catch {
     return { ok: false, error: CAPTURE_FALLBACK_ERROR };
+  }
+}
+
+export async function navigateClassroomUrl(
+  url: string,
+  runtimeSender: RuntimeSender = sendRuntimeMessage,
+): Promise<boolean> {
+  try {
+    const response = await runtimeSender({ type: 'NAVIGATE_CLASSROOM_URL', url });
+    return Boolean(
+      response &&
+        typeof response === 'object' &&
+        (response as { ok?: unknown }).ok === true,
+    );
+  } catch {
+    return false;
   }
 }
 

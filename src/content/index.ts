@@ -36,6 +36,8 @@ function serializeStatus(status: ClassroomStatus): string {
     status.canFillComment,
     status.detectedMaxScore,
     status.studentKey,
+    status.studentName ?? null,
+    status.studentUrl ?? null,
     status.courseTitle ?? null,
     status.assignmentTitle ?? null,
     Boolean(status.isLateSubmission),
@@ -92,6 +94,16 @@ export function initClassroomContentScript(
   let isCollectingFiles = false;
   let isScanningFiles = false;
   const isSuppressingStatus = () => isCollectingFiles || isScanningFiles;
+  // Sync baseline after suppressed card-cycling so leaving the viewer on another attachment doesn't trigger a false student switch.
+  const syncSuppressedStatus = () => {
+    lastHref = getHref();
+    lastStableStatus = inspectClassroomPage(doc, lastHref);
+    lastStatusKey = serializeStatus(lastStableStatus);
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  };
 
   addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== 'object') {
@@ -118,11 +130,7 @@ export function initClassroomContentScript(
         .then(sendResponse, () => sendResponse(initial))
         .finally(() => {
           isCollectingFiles = false;
-          lastHref = getHref();
-          if (debounceTimer !== null) {
-            clearTimeout(debounceTimer);
-            debounceTimer = null;
-          }
+          syncSuppressedStatus();
         });
       return true;
     }
@@ -141,10 +149,10 @@ export function initClassroomContentScript(
       } else {
         const wasScanning = isScanningFiles;
         isScanningFiles = false;
-        if (wasScanning) {
-          lastHref = getHref();
-        }
         cursor.stopScanning();
+        if (wasScanning) {
+          syncSuppressedStatus();
+        }
       }
       sendResponse({ ok: true });
       return;
@@ -152,7 +160,7 @@ export function initClassroomContentScript(
     if (message.type === 'FILL_CLASSROOM') {
       if (isScanningFiles) {
         isScanningFiles = false;
-        lastHref = getHref();
+        syncSuppressedStatus();
       }
       if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(

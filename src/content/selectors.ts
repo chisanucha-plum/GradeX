@@ -616,7 +616,24 @@ export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HT
   return nearbyMatch ?? null;
 }
 
-function detectStudentName(doc: Document): string {
+const STUDENT_PICKER_EXCLUSIONS = [
+  'return',
+  'ส่งคืน',
+  'previous',
+  'next',
+  'ก่อนหน้า',
+  'ถัดไป',
+  'sort',
+  'เรียง',
+  'menu',
+  'เมนู',
+  'filter',
+  'กรอง',
+  'settings',
+  'ตั้งค่า',
+];
+
+export function detectStudentName(doc: Document): string {
   const selectors = [
     '[data-student-name]',
     '[data-student-id]',
@@ -631,13 +648,23 @@ function detectStudentName(doc: Document): string {
       if (!isElementVisible(el) || isSearchControl(el)) continue;
 
       if (el.tagName === 'SELECT') {
-        const selected = (el as HTMLSelectElement).selectedOptions?.[0]?.textContent?.trim();
-        if (selected) return selected;
+        const selected = (el as HTMLSelectElement).selectedOptions?.[0]?.textContent
+          ?.replace(/\s+/g, ' ')
+          .trim();
+        if (selected && !STUDENT_PICKER_EXCLUSIONS.some((t) => selected.toLowerCase().includes(t))) {
+          return selected;
+        }
         continue;
       }
 
-      const text = (el.textContent ?? '').trim();
-      if (text) return text;
+      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (
+        text.length >= 2 &&
+        text.length <= 120 &&
+        !STUDENT_PICKER_EXCLUSIONS.some((t) => text.toLowerCase().includes(t))
+      ) {
+        return text;
+      }
 
       const attrName =
         el.getAttribute('data-student-name')?.trim() ||
@@ -878,6 +905,8 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
       canFillComment: false,
       detectedMaxScore: null,
       studentKey: null,
+      studentName: null,
+      studentUrl: null,
       courseTitle: null,
       assignmentTitle: null,
       isLateSubmission: false,
@@ -887,13 +916,17 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
   const gradeInput = findGradeInput(doc);
   const commentInput = findPrivateCommentInput(doc);
   const { courseTitle, assignmentTitle } = detectClassroomContext(doc, href);
+  const studentKey = detectStudentKey(doc, href);
+  const studentName = detectStudentName(doc) || null;
 
   return {
     onClassroom: true,
     canFillGrade: gradeInput !== null,
     canFillComment: commentInput !== null,
     detectedMaxScore: detectMaxScore(doc, gradeInput),
-    studentKey: detectStudentKey(doc, href),
+    studentKey,
+    studentName,
+    studentUrl: studentKey ? href : null,
     courseTitle,
     assignmentTitle,
     isLateSubmission: detectLateSubmission(doc, gradeInput, commentInput),
@@ -946,6 +979,13 @@ function parseDriveUrl(rawUrl: string): { driveId: string; kind: ClassroomFileKi
     const fileMatch = pathname.match(/^\/(?:u\/\d+\/)?file\/d\/([^/]+)/);
     if (fileMatch && DRIVE_ID_RE.test(fileMatch[1])) {
       return { driveId: fileMatch[1], kind: 'drive' };
+    }
+  }
+
+  if (host === 'colab.research.google.com') {
+    const colabMatch = pathname.match(/^\/(?:u\/\d+\/)?drive\/([^/]+)/);
+    if (colabMatch && DRIVE_ID_RE.test(colabMatch[1])) {
+      return { driveId: colabMatch[1], kind: 'drive' };
     }
   }
 

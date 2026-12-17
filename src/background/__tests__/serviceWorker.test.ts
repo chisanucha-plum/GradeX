@@ -256,7 +256,7 @@ describe('serviceWorker handleRuntimeRequest', () => {
 
       expect(result).toEqual({
         ok: false,
-        error: 'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ',
+        error: 'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน',
       });
     });
   });
@@ -684,6 +684,77 @@ describe('serviceWorker handleRuntimeRequest', () => {
       });
       await expect(pushActiveTabStatus(mockChrome)).resolves.toBeUndefined();
       expect(runtimeSendMessage).toHaveBeenCalledTimes(5);
+    });
+
+    it('ignores privileged runtime requests sent from content scripts (sender.tab set)', () => {
+      let onMessageCb:
+        | ((message: unknown, sender: unknown, sendResponse: (res: unknown) => void) => boolean | void)
+        | undefined;
+      const captureVisibleTab = vi.fn();
+      const mockChrome = createMockChrome({
+        runtime: {
+          onMessage: {
+            addListener: vi.fn((cb) => {
+              onMessageCb = cb;
+            }),
+          },
+          sendMessage: vi.fn(),
+        },
+        tabs: {
+          query: vi.fn(),
+          sendMessage: vi.fn(),
+          captureVisibleTab,
+        },
+      });
+
+      registerBackgroundListeners(mockChrome);
+      const sendResponse = vi.fn();
+      const handled = onMessageCb?.(
+        { type: 'CAPTURE_ACTIVE_TAB' },
+        { tab: { id: 9, url: 'https://classroom.google.com/' } },
+        sendResponse,
+      );
+
+      expect(handled).toBe(false);
+      expect(captureVisibleTab).not.toHaveBeenCalled();
+      expect(sendResponse).not.toHaveBeenCalled();
+    });
+
+    it('NAVIGATE_CLASSROOM_URL updates Classroom tab for classroom.google.com URLs and rejects non-Classroom URLs or content-script senders', async () => {
+      const update = vi.fn().mockResolvedValue({ id: 12 });
+      const query = vi
+        .fn()
+        .mockResolvedValue([{ id: 12, url: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu2', active: true }]);
+      const mockChrome = createMockChrome({
+        tabs: {
+          query,
+          sendMessage: vi.fn(),
+          captureVisibleTab: vi.fn(),
+          update,
+        },
+      });
+
+      const targetUrl = 'https://classroom.google.com/u/0/g/tg/C1/A2/stu1';
+      expect(
+        await handleRuntimeRequest({ type: 'NAVIGATE_CLASSROOM_URL', url: targetUrl }, mockChrome),
+      ).toEqual({ ok: true });
+      expect(update).toHaveBeenCalledWith(12, { url: targetUrl });
+
+      // Disallowed URLs must be rejected without calling tabs.update
+      update.mockClear();
+      expect(
+        await handleRuntimeRequest(
+          { type: 'NAVIGATE_CLASSROOM_URL', url: 'https://evil.example/steal' },
+          mockChrome,
+        ),
+      ).toEqual({ ok: false });
+      expect(
+        await handleRuntimeRequest(
+          { type: 'NAVIGATE_CLASSROOM_URL', url: 'javascript:alert(1)' },
+          mockChrome,
+        ),
+      ).toEqual({ ok: false });
+      expect(update).not.toHaveBeenCalled();
     });
   });
 });

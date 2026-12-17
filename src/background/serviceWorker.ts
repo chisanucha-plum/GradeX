@@ -15,7 +15,9 @@ import type {
 } from '../core/types';
 
 const CAPTURE_UNSUPPORTED_ERROR =
-  'แท็บนี้แคปอัตโนมัติไม่ได้ — ใช้ Win+Shift+S แล้วกด Ctrl+V วางภาพที่นี่แทนได้ครับ';
+  'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน';
+const SAFE_DRIVE_ID_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{15,80}$/;
+const SAFE_FILE_KINDS = new Set(['drive', 'gdoc', 'gsheet', 'gslide']);
 
 const MAX_PNG_BYTES = 2 * 1024 * 1024;
 const HANDLED_REQUEST_TYPES = new Set<RuntimeRequest['type']>([
@@ -23,6 +25,7 @@ const HANDLED_REQUEST_TYPES = new Set<RuntimeRequest['type']>([
   'CAPTURE_ACTIVE_TAB',
   'FETCH_CLASSROOM_FILES',
   'SET_AGENT_CURSOR',
+  'NAVIGATE_CLASSROOM_URL',
   'FILL_CLASSROOM',
   'PING_STATUS',
 ]);
@@ -38,6 +41,10 @@ export interface ChromeLike {
   tabs?: {
     query(queryInfo: { active?: boolean; currentWindow?: boolean }): Promise<ChromeTabLike[]>;
     sendMessage(tabId: number, message: unknown): Promise<unknown>;
+    update?(
+      tabId: number,
+      updateProperties: { url?: string; active?: boolean },
+    ): Promise<ChromeTabLike | undefined>;
     captureVisibleTab(
       windowId: number | undefined,
       options: { format: 'png' | 'jpeg'; quality?: number },
@@ -297,6 +304,7 @@ function ensureFilenameExtension(name: string, kind: ClassroomFileRef['kind'], m
   if (mimeType.includes('image/webp')) return `${base}.webp`;
   if (mimeType.includes('image/png')) return `${base}.png`;
   if (mimeType.includes('application/pdf')) return `${base}.pdf`;
+  if (mimeType.includes('colaboratory') || mimeType.includes('ipynb')) return `${base}.ipynb`;
   if (mimeType.startsWith('text/')) return `${base}.txt`;
   return base;
 }
@@ -395,7 +403,15 @@ async function handleFetchClassroomFiles(
         });
         const refs = Array.isArray(rawRefs)
           ? (rawRefs as ClassroomFileRef[])
-              .filter((r): r is ClassroomFileRef => Boolean(r && typeof r.driveId === 'string'))
+              .filter(
+                (r): r is ClassroomFileRef =>
+                  Boolean(
+                    r &&
+                      typeof r.driveId === 'string' &&
+                      SAFE_DRIVE_ID_RE.test(r.driveId) &&
+                      SAFE_FILE_KINDS.has(r.kind),
+                  ),
+              )
               .slice(0, ATTACHMENT_LIMITS.MAX_COUNT)
           : [];
 
@@ -466,6 +482,31 @@ export async function handleRuntimeRequest(
       }
       return { ok: true };
     }
+    case 'NAVIGATE_CLASSROOM_URL': {
+      if (!isClassroomUrl(request.url) || !api.tabs?.update) {
+        return { ok: false };
+      }
+      const active = await getActiveTab(api).catch(() => undefined);
+      if (active?.id !== undefined && isClassroomUrl(active.url)) {
+        try {
+          await api.tabs.update(active.id, { url: request.url });
+          return { ok: true };
+        } catch {
+          return { ok: false };
+        }
+      }
+      const windowTabs = (await api.tabs?.query({ currentWindow: true }).catch(() => [])) ?? [];
+      const classroomTab = windowTabs.find((t) => t.id !== undefined && isClassroomUrl(t.url));
+      if (classroomTab?.id !== undefined) {
+        try {
+          await api.tabs.update(classroomTab.id, { url: request.url, active: true });
+          return { ok: true };
+        } catch {
+          return { ok: false };
+        }
+      }
+      return { ok: false };
+    }
     case 'FILL_CLASSROOM':
       return handleFillClassroom(request.payload, api);
   }
@@ -530,7 +571,16 @@ export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
     // Ignore synchronous errors from sidePanel.setPanelBehavior.
   }
 
-  api.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
+  api.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
+    // Only extension pages (Side Panel) may invoke privileged background actions; ignore content-script senders.
+    if (
+      sender &&
+      typeof sender === 'object' &&
+      'tab' in sender &&
+      (sender as { tab?: unknown }).tab !== undefined
+    ) {
+      return false;
+    }
     if (!isHandledRuntimeRequest(message)) {
       return false;
     }

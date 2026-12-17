@@ -1210,6 +1210,7 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
           <div data-drive-id="1OutputImageDriveIdABCDEFG22" title="output_result.png">output_result.png</div>
           <a href="https://docs.google.com/document/d/1GoogleDocReportIdABCDEFG33/edit">report.docx</a>
           <div role="option" data-id="1PythonSourceDriveIdABCDEF44">midterm.py</div>
+          <a href="https://colab.research.google.com/drive/1ColabNotebookDriveIdABCDE66#scrollTo=abc">Patcharada23.ipynb</a>
           <a href="https://drive.google.com/open?id=1HiddenFileShouldIgnoreABC55" style="display: none">hidden.png</a>
         </div>
       </aside>
@@ -1243,6 +1244,12 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
         driveId: '1PythonSourceDriveIdABCDEF44',
         kind: 'drive',
         name: 'midterm.py',
+        authuser: '1',
+      },
+      {
+        driveId: '1ColabNotebookDriveIdABCDE66',
+        kind: 'drive',
+        name: 'Patcharada23.ipynb',
         authuser: '1',
       },
     ]);
@@ -1477,5 +1484,84 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     expect(refs).toHaveLength(2);
     expect((midCyclePing as { studentKey: string }).studentKey).toContain('/file1|');
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not emit spurious CLASSROOM_STATE_UPDATED after SET_AGENT_CURSOR scanning leaves URL on another attachment', async () => {
+    let currentHref = 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1/file1';
+    const doc = createDoc(`
+      <header><button aria-haspopup="listbox">Atipat Aissara</button></header>
+      <aside><input aria-label="Enter grade" /><span>/10</span></aside>
+    `);
+
+    let handler!: (
+      message: RuntimeRequest,
+      sender: unknown,
+      sendResponse: (res: unknown) => void,
+    ) => boolean | void;
+    const sendMessage = vi.fn();
+    const controller = initClassroomContentScript({
+      doc,
+      win: window,
+      getHref: () => currentHref,
+      debounceMs: 5,
+      urlPollMs: 5,
+      onMessageAddListener: (fn) => {
+        handler = fn;
+      },
+      sendMessage,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    handler({ type: 'SET_AGENT_CURSOR', active: true, label: 'กำลังตรวจงาน...' }, {}, () => {});
+    currentHref = 'https://classroom.google.com/u/0/g/tg/C1/A2/sub1/file2';
+    handler({ type: 'SET_AGENT_CURSOR', active: false }, {}, () => {});
+
+    // Trigger a DOM mutation after scanning stops — must NOT emit a false student switch.
+    doc.body.appendChild(doc.createElement('span'));
+    await new Promise((r) => setTimeout(r, 30));
+    controller.cleanup();
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('extracts studentName and studentUrl from Classroom header picker without matching Return or nav buttons', () => {
+    const href = 'https://classroom.google.com/u/0/g/tg/C1/A2/stu1';
+    const comboboxDoc = createDoc(`
+      <header>
+        <div role="combobox">Atipat Aissara</div>
+        <button aria-label="Previous student">&lt;</button>
+        <button aria-label="Next student">&gt;</button>
+        <button>Return</button>
+      </header>
+      <aside><input aria-label="Enter grade" /><span>/10</span></aside>
+    `);
+    const s1 = inspectClassroomPage(comboboxDoc, href);
+    expect(s1.studentName).toBe('Atipat Aissara');
+    expect(s1.studentUrl).toBe(href);
+
+    const navListboxDoc = createDoc(`
+      <header>
+        <nav>
+          <button aria-haspopup="listbox">  Saifa   Sirikaew </button>
+          <button aria-label="Next student">&gt;</button>
+        </nav>
+      </header>
+    `);
+    const s2 = inspectClassroomPage(navListboxDoc, href);
+    expect(s2.studentName).toBe('Saifa Sirikaew');
+    expect(s2.studentUrl).toBe(href);
+
+    const noPickerDoc = createDoc(`
+      <header>
+        <button aria-haspopup="listbox">Sort by status</button>
+        <button>Return</button>
+      </header>
+    `);
+    const s3 = inspectClassroomPage(noPickerDoc, href);
+    expect(s3.studentName).toBeNull();
+
+    const offline = inspectClassroomPage(comboboxDoc, 'https://example.com/');
+    expect(offline.studentName).toBeNull();
+    expect(offline.studentUrl).toBeNull();
   });
 });
