@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">GradeX Logo</title>
+  <path fill="#4285F4" d="M 82 140 L 31 89 A 24.04 24.04 0 0 1 65 55 L 116 106 Z"/>
+  <path fill="#EA4335" d="M 116 174 L 65 225 A 24.04 24.04 0 0 1 31 191 L 82 140 Z"/>
+  <path fill="#FBBC04" d="M 150 140 L 201 191 A 24.04 24.04 0 0 1 167 225 L 116 174 Z"/>
+  <path fill="#34A853" d="M 116 106 L 191 31 A 24.04 24.04 0 0 1 225 65 L 150 140 Z"/>
+  <polygon fill="#1967D2" points="116,106 150,140 116,174 82,140"/>
+</svg>
