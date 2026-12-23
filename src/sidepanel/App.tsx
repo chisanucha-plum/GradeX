@@ -11,17 +11,18 @@ import {
 } from '../core/gradingLog';
 import { createStorageClient } from '../core/storageClient';
 import { createDefaultAiConfig, createSeedGradingBank } from '../core/storageSchema';
-import type {
-  AiConfig,
-  AiConnectionTestResult,
-  AppPreferences,
-  CaptureTabResult,
-  ClassroomStatus,
-  CommentItem,
-  FetchClassroomFilesResult,
-  FillClassroomPayload,
-  GradingBankData,
-  GradingLogEntry,
+import {
+  DEFAULT_CURSOR_SCALE,
+  type AiConfig,
+  type AiConnectionTestResult,
+  type AppPreferences,
+  type CaptureTabResult,
+  type ClassroomStatus,
+  type CommentItem,
+  type FetchClassroomFilesResult,
+  type FillClassroomPayload,
+  type GradingBankData,
+  type GradingLogEntry,
 } from '../core/types';
 import {
   applyToClassroomWithFallback,
@@ -42,7 +43,7 @@ export interface AppBridge {
   getClassroomStatus: () => Promise<ClassroomStatus>;
   captureActiveTabScreenshot: () => Promise<CaptureTabResult>;
   fetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
-  setAgentCursorState?: (active: boolean, label?: string) => void;
+  setAgentCursorState?: (active?: boolean, label?: string, scale?: number) => void;
   navigateClassroomUrl?: (url: string) => Promise<boolean>;
   applyToClassroomWithFallback: (payload: FillClassroomPayload) => Promise<ApplyOutcome>;
   subscribeClassroomUpdates: (handler: (status: ClassroomStatus) => void) => () => void;
@@ -81,7 +82,7 @@ const defaultBridge: AppBridge = {
   getClassroomStatus: () => getClassroomStatus(),
   captureActiveTabScreenshot: () => captureActiveTabScreenshot(),
   fetchClassroomFiles: () => fetchClassroomFiles(),
-  setAgentCursorState: (active, label) => setAgentCursorState(active, label),
+  setAgentCursorState: (active, label, scale) => setAgentCursorState(active, label, scale),
   navigateClassroomUrl: (url) => navigateClassroomUrl(url),
   applyToClassroomWithFallback: (payload) => applyToClassroomWithFallback(payload),
   subscribeClassroomUpdates: (handler) => subscribeClassroomUpdates(handler),
@@ -287,6 +288,12 @@ export function App({
 
   const hasBankLoaded = bank !== null;
   const autoMatchEnabled = bank?.preferences.autoMatchContext ?? true;
+  const cursorScale = bank?.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE;
+
+  useEffect(() => {
+    if (!hasBankLoaded || !classroomStatus.onClassroom) return;
+    bridge.setAgentCursorState?.(undefined, undefined, cursorScale);
+  }, [hasBankLoaded, classroomStatus.onClassroom, cursorScale, bridge]);
 
   useEffect(() => {
     if (!hasBankLoaded || !classroomStatus.onClassroom || !autoMatchEnabled) {

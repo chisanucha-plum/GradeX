@@ -6,6 +6,7 @@ export const SCHEMA_VERSION = 1 as const;
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const DEFAULT_LOCAL_BASE_URL = 'http://localhost:11434';
 export const DEFAULT_MCP_BRIDGE_URL = 'http://127.0.0.1:18765';
+export const DEFAULT_CURSOR_SCALE = 1.25;
 
 export type ScoreMode = 'deduct' | 'add' | 'set' | 'none';
 export type ScoringBase = 'max' | 'zero';
@@ -67,6 +68,7 @@ export interface AppPreferences {
   latePenaltyPoints?: number;
   autoMatchContext?: boolean;
   contextMappings?: Record<string, ContextMapping>;
+  cursorScale?: number;
 }
 
 export interface GradingBankData {
@@ -192,7 +194,7 @@ export type RuntimeRequest =
   | { type: 'PING_STATUS' }
   | { type: 'EXTRACT_CLASSROOM_FILES' }
   | { type: 'FETCH_CLASSROOM_FILES' }
-  | { type: 'SET_AGENT_CURSOR'; active: boolean; label?: string }
+  | { type: 'SET_AGENT_CURSOR'; active?: boolean; label?: string; scale?: number }
   | { type: 'NAVIGATE_CLASSROOM_URL'; url: string }
   | { type: 'FILL_CLASSROOM'; payload: FillClassroomPayload };
 

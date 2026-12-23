@@ -177,6 +177,7 @@ function clonePreferences(
     ...(prefs.latePenaltyPoints !== undefined ? { latePenaltyPoints: prefs.latePenaltyPoints } : {}),
     ...(prefs.autoMatchContext !== undefined ? { autoMatchContext: prefs.autoMatchContext } : {}),
     ...(contextMappings !== undefined ? { contextMappings } : {}),
+    ...(prefs.cursorScale !== undefined ? { cursorScale: prefs.cursorScale } : {}),
   };
 }
 
@@ -540,6 +541,12 @@ function validatePreferences(
   if (raw.autoMatchContext !== undefined && typeof raw.autoMatchContext !== 'boolean') {
     return { ok: false, error: 'autoMatchContext ต้องเป็น boolean' };
   }
+  if (
+    raw.cursorScale !== undefined &&
+    (!isFiniteNumber(raw.cursorScale) || raw.cursorScale < 0.75 || raw.cursorScale > 2.5)
+  ) {
+    return { ok: false, error: 'ขนาดเคอร์เซอร์ต้องอยู่ระหว่าง 0.75 ถึง 2.5' };
+  }
 
   let validatedMappings: Record<string, ContextMapping> | undefined;
   if (raw.contextMappings !== undefined) {
@@ -584,6 +591,7 @@ function validatePreferences(
     ...(raw.latePenaltyPoints !== undefined ? { latePenaltyPoints: raw.latePenaltyPoints } : {}),
     ...(raw.autoMatchContext !== undefined ? { autoMatchContext: raw.autoMatchContext } : {}),
     ...(validatedMappings !== undefined ? { contextMappings: validatedMappings } : {}),
+    ...(raw.cursorScale !== undefined ? { cursorScale: raw.cursorScale } : {}),
   };
 
   return {

@@ -238,13 +238,17 @@ export async function captureActiveTabScreenshot(
 }
 
 export function setAgentCursorState(
-  active: boolean,
+  active?: boolean,
   label?: string,
+  scale?: number,
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): void {
-  void runtimeSender({ type: 'SET_AGENT_CURSOR', active, ...(label ? { label } : {}) }).catch(
-    () => {},
-  );
+  void runtimeSender({
+    type: 'SET_AGENT_CURSOR',
+    ...(active !== undefined ? { active } : {}),
+    ...(label ? { label } : {}),
+    ...(typeof scale === 'number' ? { scale } : {}),
+  }).catch(() => {});
 }
 
 export async function fetchClassroomFiles(

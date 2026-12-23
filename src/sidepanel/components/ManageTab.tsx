@@ -8,6 +8,7 @@ import {
   validateGradingBank,
 } from '../../core/storageSchema';
 import {
+  DEFAULT_CURSOR_SCALE,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
   DEFAULT_MCP_BRIDGE_URL,
@@ -2131,6 +2132,54 @@ function GeneralBackupSection({
             onChange={(e) => handleQuickScoresChange(e.target.value)}
             onBlur={handleQuickScoresBlur}
           />
+        </div>
+
+        <div>
+          <div className="cursor-scale-header">
+            <label htmlFor="pref-cursor-scale" className="field-label">
+              ขนาดเคอร์เซอร์ AI (สีรุ้ง)
+            </label>
+            <span className="cursor-scale-value tabular-num">
+              {`${(bank.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE).toFixed(2).replace(/\.00$/, '')}x`}
+            </span>
+          </div>
+          <input
+            id="pref-cursor-scale"
+            type="range"
+            min={0.8}
+            max={2.4}
+            step={0.05}
+            className="cursor-scale-slider"
+            value={bank.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              if (Number.isFinite(next) && next >= 0.75 && next <= 2.5) {
+                updatePreferences({ cursorScale: Math.round(next * 100) / 100 });
+              }
+            }}
+          />
+          <div className="preset-chips" role="group" aria-label="ขนาดเคอร์เซอร์แนะนำ">
+            {[
+              { label: 'ปกติ (1x)', value: 1 },
+              { label: 'กลาง (1.25x)', value: 1.25 },
+              { label: 'ใหญ่ (1.6x)', value: 1.6 },
+              { label: 'ใหญ่มาก (2.1x)', value: 2.1 },
+            ].map((preset) => {
+              const current = bank.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE;
+              const isActive = Math.abs(current - preset.value) < 0.03;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={`preset-chip${isActive ? ' preset-chip--active' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => updatePreferences({ cursorScale: preset.value })}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 

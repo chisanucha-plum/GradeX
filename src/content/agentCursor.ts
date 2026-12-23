@@ -3,6 +3,9 @@ const AUTO_HIDE_MS = 1200;
 const GLIDE_MS = 220;
 const CLICK_WAIT_MS = 120;
 const SCAN_STEP_MS = 650;
+const DEFAULT_SCALE = 1.25;
+const MIN_SCALE = 0.75;
+const MAX_SCALE = 2.5;
 // Horizontal reading/scrubbing sweep across the student's work preview.
 const SCAN_WAYPOINTS: ReadonlyArray<readonly [number, number]> = [
   [0.22, 0.26],
@@ -21,9 +24,11 @@ const CURSOR_STYLES = `
   z-index: 2147483647;
   pointer-events: none;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif;
+  font-family: "Google Sans", "Roboto", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .layer {
+  --cursor-scale: 1.25;
+  --tag-scale: 1.075;
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -38,11 +43,15 @@ const CURSOR_STYLES = `
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border: 1.5px solid #1e3a8a;
-  border-radius: 8px;
-  background: rgba(30, 58, 138, 0.08);
-  box-shadow: 0 4px 14px -4px rgba(15, 36, 84, 0.32);
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14)) padding-box,
+    linear-gradient(120deg, #4285f4, #ea4335, #fbbc04, #34a853, #a142f4, #4285f4) border-box;
+  background-size: 100% 100%, 240% 240%;
+  box-shadow: 0 4px 14px -4px rgba(32, 33, 36, 0.22);
   opacity: 0;
+  animation: cgh-rainbow-flow 3.2s linear infinite;
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
     width 220ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -58,7 +67,7 @@ const CURSOR_STYLES = `
   left: 0;
   display: inline-flex;
   align-items: flex-start;
-  gap: 4px;
+  gap: 5px;
   will-change: transform;
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -66,42 +75,57 @@ const CURSOR_STYLES = `
   transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .arrow {
-  width: 20px;
-  height: 20px;
+  width: calc(22px * var(--cursor-scale));
+  height: calc(22px * var(--cursor-scale));
   flex-shrink: 0;
-  filter: drop-shadow(0 3px 6px rgba(15, 36, 84, 0.36));
-  transition: transform 110ms ease-out;
+  filter: drop-shadow(0 3px 8px rgba(32, 33, 36, 0.32));
+  transition: transform 110ms ease-out, width 160ms ease-out, height 160ms ease-out;
 }
 .pointer.clicking .arrow {
   transform: scale(0.86);
 }
 .tag {
-  margin-top: 12px;
+  margin-top: calc(13px * var(--cursor-scale));
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: calc(4px * var(--tag-scale)) calc(10px * var(--tag-scale));
   border-radius: 999px;
-  background: #0f2454;
-  color: #f8fafc;
-  border: 1px solid rgba(191, 219, 254, 0.24);
-  box-shadow: 0 8px 20px -4px rgba(15, 36, 84, 0.4);
-  font-size: 11.5px;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(120deg, #4285f4, #ea4335, #fbbc04, #34a853, #a142f4, #4285f4) border-box;
+  background-size: 100% 100%, 240% 240%;
+  color: #202124;
+  border: 1.75px solid transparent;
+  box-shadow: 0 6px 18px -4px rgba(32, 33, 36, 0.22);
+  font-size: calc(11.5px * var(--tag-scale));
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  animation: cgh-rainbow-flow 3.2s linear infinite;
 }
 .dot {
-  width: 6px;
-  height: 6px;
+  width: calc(7px * var(--tag-scale));
+  height: calc(7px * var(--tag-scale));
   border-radius: 50%;
-  background: #60a5fa;
+  background: linear-gradient(135deg, #4285f4, #ea4335, #fbbc04, #34a853);
   flex-shrink: 0;
 }
 .pointer.scanning .dot {
   animation: cgh-pulse 1.1s ease-in-out infinite;
+}
+@keyframes cgh-rainbow-flow {
+  0% {
+    background-position: 0 0, 0% 50%;
+  }
+  50% {
+    background-position: 0 0, 100% 50%;
+  }
+  100% {
+    background-position: 0 0, 0% 50%;
+  }
 }
 @keyframes cgh-pulse {
   0%, 100% {
@@ -109,34 +133,36 @@ const CURSOR_STYLES = `
     transform: scale(1);
   }
   50% {
-    opacity: 0.4;
-    transform: scale(0.75);
+    opacity: 0.45;
+    transform: scale(0.78);
   }
 }
 .ripple {
   position: fixed;
   top: 0;
   left: 0;
-  width: 24px;
-  height: 24px;
-  margin-left: -12px;
-  margin-top: -12px;
+  width: calc(26px * var(--cursor-scale));
+  height: calc(26px * var(--cursor-scale));
+  margin-left: calc(-13px * var(--cursor-scale));
+  margin-top: calc(-13px * var(--cursor-scale));
   border-radius: 50%;
-  border: 2px solid #1e3a8a;
+  border-width: 2.5px;
+  border-style: solid;
+  border-color: #4285f4 #ea4335 #fbbc04 #34a853;
   opacity: 0;
   pointer-events: none;
 }
 .ripple.pulse {
-  animation: cgh-ripple 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: cgh-ripple 300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 @keyframes cgh-ripple {
   0% {
-    opacity: 0.72;
+    opacity: 0.85;
     transform: translate3d(var(--rx), var(--ry), 0) scale(0.45);
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--rx), var(--ry), 0) scale(1.85);
+    transform: translate3d(var(--rx), var(--ry), 0) scale(1.9);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -145,6 +171,8 @@ const CURSOR_STYLES = `
   .reticle {
     transition: opacity 120ms ease-out;
   }
+  .reticle,
+  .tag,
   .pointer.scanning .dot,
   .ripple.pulse {
     animation: none;
@@ -169,8 +197,15 @@ export interface AgentCursorController {
   ): Promise<void>;
   startScanning(label?: string, options?: ScanOptions): void;
   stopScanning(): void;
+  setScale(scale: number): void;
+  getScale(): number;
   hide(): void;
   destroy(): void;
+}
+
+function clampScale(scale: number): number {
+  if (!Number.isFinite(scale)) return DEFAULT_SCALE;
+  return Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)) * 100) / 100;
 }
 
 function prefersReducedMotion(doc: Document): boolean {
@@ -197,6 +232,14 @@ export function createAgentCursor(doc: Document): AgentCursorController {
   let scanTimer: ReturnType<typeof setInterval> | null = null;
   let scanIndex = 0;
   let hasMoved = false;
+  let currentScale = DEFAULT_SCALE;
+
+  const applyScaleVars = () => {
+    if (!layer) return;
+    const tagScale = Math.round((0.7 + currentScale * 0.3) * 1000) / 1000;
+    layer.style.setProperty('--cursor-scale', String(currentScale));
+    layer.style.setProperty('--tag-scale', String(tagScale));
+  };
 
   const stopScanLoop = () => {
     if (scanTimer !== null) {
@@ -272,7 +315,14 @@ export function createAgentCursor(doc: Document): AgentCursorController {
     pointer.className = 'pointer';
     pointer.innerHTML =
       '<svg class="arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<path d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.5L4.5 3.5Z" fill="#1e3a8a" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round"/>' +
+      '<defs><linearGradient id="cgh-rainbow-grad" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0%" stop-color="#4285f4"/>' +
+      '<stop offset="28%" stop-color="#a142f4"/>' +
+      '<stop offset="56%" stop-color="#ea4335"/>' +
+      '<stop offset="80%" stop-color="#fbbc04"/>' +
+      '<stop offset="100%" stop-color="#34a853"/>' +
+      '</linearGradient></defs>' +
+      '<path d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.5L4.5 3.5Z" fill="url(#cgh-rainbow-grad)" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>' +
       '</svg>' +
       '<span class="tag"><span class="dot"></span><span class="label"></span></span>';
 
@@ -280,6 +330,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
     layer.appendChild(reticle);
     layer.appendChild(ripple);
     layer.appendChild(pointer);
+    applyScaleVars();
     shadow.appendChild(layer);
     mountParent.appendChild(host);
     return true;
@@ -419,6 +470,15 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       if (scanTimer === null && !pointer?.classList.contains('scanning')) return;
       stopScanLoop();
       scheduleAutoHide();
+    },
+
+    setScale(scale: number) {
+      currentScale = clampScale(scale);
+      applyScaleVars();
+    },
+
+    getScale() {
+      return currentScale;
     },
 
     hide() {

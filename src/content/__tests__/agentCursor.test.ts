@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAgentCursor } from '../agentCursor';
 
 describe('agentCursor overlay', () => {
-  it('mounts navy-blue Shadow DOM cursor with pointer-events:none, glides without AGY prefix, and destroys cleanly', async () => {
+  it('mounts rainbow Shadow DOM cursor with pointer-events:none, supports setScale clamping, glides without AGY prefix, and destroys cleanly', async () => {
     const doc = document.implementation.createHTMLDocument('Cursor Test');
     const btn = doc.createElement('button');
     btn.textContent = 'Next student';
@@ -29,6 +29,7 @@ describe('agentCursor overlay', () => {
     expect(host?.style.pointerEvents).toBe('none');
 
     const root = host?.shadowRoot ?? host;
+    const layer = root?.querySelector('.layer') as HTMLElement | null;
     const label = root?.querySelector('.label');
     const arrowPath = root?.querySelector('.arrow path');
     const styleText = root?.querySelector('style')?.textContent ?? '';
@@ -36,8 +37,23 @@ describe('agentCursor overlay', () => {
     const reticle = root?.querySelector('.reticle') as HTMLElement | null;
     expect(label?.textContent).toBe('ไปคนถัดไป');
     expect(label?.textContent).not.toContain('AGY');
-    expect(arrowPath?.getAttribute('fill')).toBe('#1e3a8a');
-    expect(styleText).toContain('#0f2454');
+    expect(arrowPath?.getAttribute('fill')).toBe('url(#cgh-rainbow-grad)');
+    expect(styleText).toContain('#4285f4');
+    expect(styleText).toContain('#ea4335');
+    expect(styleText).toContain('#fbbc04');
+    expect(styleText).toContain('#34a853');
+    expect(styleText).toContain('#ffffff');
+    expect(cursor.getScale()).toBe(1.25);
+    expect(layer?.style.getPropertyValue('--cursor-scale')).toBe('1.25');
+
+    cursor.setScale(2.1);
+    expect(cursor.getScale()).toBe(2.1);
+    expect(layer?.style.getPropertyValue('--cursor-scale')).toBe('2.1');
+    cursor.setScale(9);
+    expect(cursor.getScale()).toBe(2.5);
+    cursor.setScale(0.1);
+    expect(cursor.getScale()).toBe(0.75);
+
     expect(pointer?.style.transform).toMatch(/translate3d\(220px,\s*76px,\s*0(?:px)?\)/);
     expect(reticle?.classList.contains('active')).toBe(true);
 

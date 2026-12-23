@@ -136,7 +136,10 @@ export function initClassroomContentScript(
     }
     if (message.type === 'SET_AGENT_CURSOR') {
       const cursor = getAgentCursor(doc);
-      if (message.active) {
+      if (typeof message.scale === 'number') {
+        cursor.setScale(message.scale);
+      }
+      if (message.active === true) {
         isScanningFiles = true;
         if (debounceTimer !== null) {
           clearTimeout(debounceTimer);
@@ -146,7 +149,7 @@ export function initClassroomContentScript(
           getFileCards: () => findClassroomAttachmentCards(doc),
           onClickCard: activateAttachmentCard,
         });
-      } else {
+      } else if (message.active === false) {
         const wasScanning = isScanningFiles;
         isScanningFiles = false;
         cursor.stopScanning();

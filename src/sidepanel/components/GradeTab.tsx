@@ -8,21 +8,22 @@ import { reportBridgeEvent } from '../../ai/mcpProvider';
 import { formatCommentText } from '../../core/formatter';
 import { buildLogGroupKey, createGradingLogEntry } from '../../core/gradingLog';
 import { calculateHybridScore, parseScoreInput } from '../../core/scoring';
-import type {
-  AiConfig,
-  AiEvaluationResult,
-  Assignment,
-  CaptureTabResult,
-  ClassroomStatus,
-  CommentItem,
-  CommentScope,
-  EvaluationAttachment,
-  FetchClassroomFilesResult,
-  GradingBankData,
-  GradingLogEntry,
-  GradingLogSource,
-  ScoreMode,
-  Subject,
+import {
+  DEFAULT_CURSOR_SCALE,
+  type AiConfig,
+  type AiEvaluationResult,
+  type Assignment,
+  type CaptureTabResult,
+  type ClassroomStatus,
+  type CommentItem,
+  type CommentScope,
+  type EvaluationAttachment,
+  type FetchClassroomFilesResult,
+  type GradingBankData,
+  type GradingLogEntry,
+  type GradingLogSource,
+  type ScoreMode,
+  type Subject,
 } from '../../core/types';
 import type { ApplyOutcome } from '../chromeBridge';
 import { AiAssistBar, isAiConfigured } from './AiAssistBar';
@@ -60,7 +61,7 @@ export interface GradeTabProps {
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
   onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
-  onSetAgentCursor?: (active: boolean, label?: string) => void;
+  onSetAgentCursor?: (active?: boolean, label?: string, scale?: number) => void;
   gradingLogs?: GradingLogEntry[];
   onRecordGradingLog?: (entry: GradingLogEntry) => void;
   onClearGradingLogGroup?: (groupKey: string) => Promise<void> | void;
@@ -396,12 +397,13 @@ export function GradeTab({
     }
   };
 
+  const cursorScale = bank.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE;
   const prevEvaluatingRef = useRef(false);
   useEffect(() => {
     if (isEvaluating === prevEvaluatingRef.current) return;
     prevEvaluatingRef.current = isEvaluating;
-    onSetAgentCursor?.(isEvaluating, 'กำลังตรวจงาน...');
-  }, [isEvaluating, onSetAgentCursor]);
+    onSetAgentCursor?.(isEvaluating, 'กำลังตรวจงาน...', cursorScale);
+  }, [isEvaluating, cursorScale, onSetAgentCursor]);
 
   useEffect(
     () => () => {

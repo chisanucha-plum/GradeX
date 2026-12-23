@@ -1468,4 +1468,41 @@ describe('ManageTab & App integration', () => {
       expect(harness.store.gradingLogs).toEqual([]);
     });
   });
+
+  it('persists cursorScale presets in General settings and syncs scale to Classroom bridge', async () => {
+    const user = userEvent.setup();
+    const setAgentCursorState = vi.fn();
+    const harness = makeTestHarness({
+      initialStatus: {
+        onClassroom: true,
+        canFillGrade: true,
+        canFillComment: true,
+        detectedMaxScore: 10,
+        studentKey: 'stu-scale-1',
+      },
+    });
+    harness.bridge.setAgentCursorState = setAgentCursorState;
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByLabelText('รายวิชา');
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+
+    await user.click(screen.getByRole('button', { name: 'ใหญ่มาก (2.1x)' }));
+
+    await waitFor(() => {
+      const savedBank = harness.store.gradingBank as GradingBankData;
+      expect(savedBank.preferences.cursorScale).toBe(2.1);
+      expect(setAgentCursorState).toHaveBeenLastCalledWith(undefined, undefined, 2.1);
+    });
+  });
 });
