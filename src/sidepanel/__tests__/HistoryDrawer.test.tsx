@@ -109,6 +109,7 @@ describe('HistoryDrawer', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'ประวัติการตรวจ' });
     expect(dialog).toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('hidden');
     expect(screen.getByTestId('history-summary')).toHaveTextContent('ทั้งหมด 3 · เต็ม 1 · หัก 1 · เช็ก 1');
     expect(screen.getByText('Patcharada')).toBeInTheDocument();
     expect(screen.getByText('Atipat Aissara')).toBeInTheDocument();
@@ -168,5 +169,20 @@ describe('HistoryDrawer', () => {
     onClose.mockClear();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Closing drawer restores document.body.style.overflow
+    rerender(
+      <HistoryDrawer
+        open={false}
+        entries={entries}
+        activeGroupKey={activeGroupKey}
+        onClose={onClose}
+        onOpenStudentUrl={onOpenStudentUrl}
+        onCopyText={onCopyText}
+        onDownloadFile={onDownloadFile}
+        onClearGroup={onClearGroup}
+      />,
+    );
+    expect(document.body.style.overflow).toBe('');
   });
 });

@@ -198,6 +198,7 @@ textarea:focus-visible,
   padding: 7px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -546,6 +547,12 @@ textarea:focus-visible,
   gap: 6px;
 }
 
+.ai-action-row .btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ai-dropzone {
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-sm);
@@ -876,6 +883,8 @@ textarea:focus-visible,
   position: sticky;
   bottom: 0;
   z-index: 20;
+  max-height: 62vh;
+  overflow-y: auto;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-strong);
   padding: 10px 12px;
@@ -883,6 +892,10 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.dock-footer .textarea {
+  max-height: 160px;
 }
 
 .score-bar {
@@ -961,7 +974,7 @@ textarea:focus-visible,
 }
 
 .score-input {
-  width: 44px;
+  width: 52px;
   text-align: right;
   font-weight: 700;
   font-size: 18px;
@@ -1397,11 +1410,11 @@ textarea:focus-visible,
 
 .history-drawer {
   position: fixed;
-  top: 57px;
+  top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 30;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas-tint);
@@ -1451,6 +1464,7 @@ textarea:focus-visible,
 }
 
 .history-row {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

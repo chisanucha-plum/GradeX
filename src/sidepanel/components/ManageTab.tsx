@@ -26,7 +26,7 @@ import {
   type ScoringBase,
   type Subject,
 } from '../../core/types';
-import { ChevronIcon, formatScorePill } from './uiHelpers';
+import { ChevronIcon, formatScorePill, triggerBrowserFileDownload } from './uiHelpers';
 
 export type ManageSubView = 'bank' | 'ai' | 'general';
 type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
@@ -138,15 +138,7 @@ function buildExportFilename(now: Date = new Date()): string {
 }
 
 function triggerBrowserJsonDownload(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerBrowserFileDownload(filename, content, 'application/json;charset=utf-8');
 }
 
 function areAiConfigsEqual(a: AiConfig, b: AiConfig): boolean {

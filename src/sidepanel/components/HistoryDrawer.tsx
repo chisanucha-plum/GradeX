@@ -6,7 +6,7 @@ import {
   summarizeGradingLogs,
 } from '../../core/gradingLog';
 import type { GradingLogEntry, GradingLogSource } from '../../core/types';
-import { CloseIcon } from './uiHelpers';
+import { CloseIcon, triggerBrowserFileDownload } from './uiHelpers';
 
 type HistoryFilter = 'all' | 'review' | 'deducted';
 
@@ -19,21 +19,6 @@ export interface HistoryDrawerProps {
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onDownloadFile?: (filename: string, content: string, mimeType: string) => void;
   onClearGroup: (groupKey: string) => Promise<void> | void;
-}
-
-function triggerBrowserFileDownload(filename: string, content: string, mimeType: string): void {
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
-    return;
-  }
-  const blob = new Blob([content], { type: mimeType });
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
 function formatSourceLabel(source: GradingLogSource): string {
@@ -115,6 +100,8 @@ export function HistoryDrawer({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -122,7 +109,10 @@ export function HistoryDrawer({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open, onClose]);
 
   const effectiveGroupKey = useMemo(() => {

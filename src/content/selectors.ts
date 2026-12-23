@@ -438,6 +438,9 @@ function findStudentSelectorControl(doc: Document): Element | null {
     for (const el of Array.from(doc.querySelectorAll(selector))) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
       if (!isElementDisplayed(el) || isSearchControl(el)) continue;
+      if (isExcludedStudentPickerElement(el)) continue;
+      const text = extractVisibleControlText(el);
+      if (text && isExcludedStudentPickerLabel(text)) continue;
       return el;
     }
   }
@@ -617,10 +620,42 @@ export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HT
 }
 
 const STUDENT_PICKER_CONTROL_RE =
-  /^(?:(?:return|previous|next|menu|settings|sort(?:\s+by)?|filter(?:\s+by)?)(?:\b|$)|(?:ส่งคืน|ก่อนหน้า|ถัดไป|เมนู|ตั้งค่า|เรียงตาม|เรียงลำดับ|ตัวกรอง))/i;
+  /^(?:(?:return|previous|next|menu|settings|sort(?:\s+by)?|filter(?:\s+by)?)(?:\b|$)|(?:ส่งคืน|ก่อนหน้า|ถัดไป|เมนู|ตั้งค่า|เรียงตาม|เรียงลำดับ|จัดเรียง|ตัวกรอง))/i;
+const TRAILING_DROPDOWN_ICON_RE =
+  /\s*(?:arrow_drop_down|keyboard_arrow_down|expand_more|unfold_more)\s*$/i;
 
 function isExcludedStudentPickerLabel(text: string): boolean {
-  return STUDENT_PICKER_CONTROL_RE.test(text.trim());
+  const normalized = text.trim().replace(/_/g, ' ');
+  return STUDENT_PICKER_CONTROL_RE.test(normalized);
+}
+
+function isExcludedStudentPickerElement(el: Element): boolean {
+  const descriptor = getDescriptorText(el);
+  return descriptor.length > 0 && isExcludedStudentPickerLabel(descriptor);
+}
+
+function extractVisibleControlText(el: Element): string {
+  const parts: string[] = [];
+  const collect = (node: Node) => {
+    if (node.nodeType === 3) {
+      if (node.textContent) parts.push(node.textContent);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const childEl = node as Element;
+    if (childEl !== el && childEl.getAttribute('aria-hidden')?.toLowerCase() === 'true') {
+      return;
+    }
+    for (const child of Array.from(childEl.childNodes)) {
+      collect(child);
+    }
+  };
+  collect(el);
+  return parts
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .replace(TRAILING_DROPDOWN_ICON_RE, '')
+    .trim();
 }
 
 export function detectStudentName(doc: Document): string {
@@ -637,6 +672,7 @@ export function detectStudentName(doc: Document): string {
     for (const el of Array.from(doc.querySelectorAll(selector))) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
       if (!isElementVisible(el) || isSearchControl(el)) continue;
+      if (isExcludedStudentPickerElement(el)) continue;
 
       if (el.tagName === 'SELECT') {
         const selected = (el as HTMLSelectElement).selectedOptions?.[0]?.textContent
@@ -648,7 +684,7 @@ export function detectStudentName(doc: Document): string {
         continue;
       }
 
-      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const text = extractVisibleControlText(el);
       if (text.length >= 2 && text.length <= 120 && !isExcludedStudentPickerLabel(text)) {
         return text;
       }

@@ -1577,6 +1577,24 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     `);
     expect(inspectClassroomPage(thaiNameDoc2, href).studentName).toBe('บุญเรียง ใจดี');
 
+    // Real Classroom [A-Z] Material Icon sort button placed before the student dropdown must be skipped
+    const sortIconBeforeStudentDoc = createDoc(`
+      <header>
+        <button aria-haspopup="listbox" aria-label="Sort students"><span>sort_by_alpha</span></button>
+        <button aria-haspopup="listbox"><span>Atipat Aissara</span><span aria-hidden="true">arrow_drop_down</span></button>
+      </header>
+    `);
+    expect(inspectClassroomPage(sortIconBeforeStudentDoc, href).studentName).toBe('Atipat Aissara');
+
+    // Even a bare sort_by_alpha icon button without aria-label must be rejected
+    const bareSortIconDoc = createDoc(`
+      <header>
+        <button aria-haspopup="listbox"><span>sort_by_alpha</span></button>
+        <button aria-haspopup="listbox">Patcharada Test arrow_drop_down</button>
+      </header>
+    `);
+    expect(inspectClassroomPage(bareSortIconDoc, href).studentName).toBe('Patcharada Test');
+
     const offline = inspectClassroomPage(comboboxDoc, 'https://example.com/');
     expect(offline.studentName).toBeNull();
     expect(offline.studentUrl).toBeNull();
