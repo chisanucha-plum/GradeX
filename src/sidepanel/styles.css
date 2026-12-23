@@ -890,58 +890,179 @@ textarea:focus-visible,
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .score-inputs {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+}
+
+.score-field {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.score-field:hover {
+  border-color: var(--border-strong);
+}
+
+.score-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.score-field-label {
+  position: absolute;
+  top: -8px;
+  left: 9px;
+  padding: 0 4px;
+  background: var(--bg-surface);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted);
+  transition: color 0.15s ease;
+}
+
+.score-field:focus-within .score-field-label {
+  color: var(--accent);
+}
+
+.score-input,
+.max-score-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  -moz-appearance: textfield;
+}
+
+.score-input::-webkit-inner-spin-button,
+.score-input::-webkit-outer-spin-button,
+.max-score-input::-webkit-inner-spin-button,
+.max-score-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.score-input:focus-visible,
+.max-score-input:focus-visible {
+  outline: none;
 }
 
 .score-input {
-  width: 64px;
-  text-align: center;
+  width: 44px;
+  text-align: right;
   font-weight: 700;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  padding: 4px 6px;
+  font-size: 18px;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.score-field--full .score-input {
+  color: var(--success-text);
+}
+
+.score-field--zero .score-input {
+  color: var(--deduct-text);
 }
 
 .max-score-input {
-  width: 56px;
-  text-align: center;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  padding: 4px 6px;
-  color: var(--text-secondary);
+  width: 36px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--text-muted);
 }
 
 .score-slash {
-  color: var(--text-muted);
-  font-weight: 700;
+  margin: 0 4px;
+  color: var(--border-strong);
+  font-size: 15px;
+  font-weight: 500;
+  user-select: none;
+}
+
+.score-meter-track {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.score-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 180ms ease-out, background-color 180ms ease-out;
+}
+
+.score-meter-fill--full {
+  background: #34a853;
+}
+
+.score-meter-fill--normal {
+  background: #4285f4;
+}
+
+.score-meter-fill--low {
+  background: #fbbc04;
+}
+
+.score-meter-fill--zero,
+.score-meter-fill--neutral {
+  background: #ea4335;
+}
+
+.score-reset-btn {
+  padding: 4px 10px;
 }
 
 .quick-score-row {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .quick-score-btn {
-  border: 1px solid var(--border-strong);
-  background: var(--bg-subtle);
-  color: var(--text-primary);
+  min-width: 30px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   border-radius: var(--radius-sm);
-  padding: 3px 8px;
-  font-size: 11.5px;
+  padding: 4px 9px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .quick-score-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.quick-score-btn--active,
+.quick-score-btn--active:hover {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent);

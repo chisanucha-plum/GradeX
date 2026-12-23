@@ -1484,37 +1484,66 @@ export function GradeTab({
       <footer className="dock-footer">
         <div className="score-bar">
           <div className="score-inputs">
-            <label htmlFor="grade-score-input" className="field-label" style={{ marginBottom: 0 }}>
-              คะแนน
-            </label>
-            <input
-              id="grade-score-input"
-              type="number"
-              min={0}
-              step="any"
-              inputMode="decimal"
-              className="input score-input"
-              value={displayedScore}
-              onChange={(e) => handleScoreChange(e.target.value)}
-              onBlur={() => setScoreDraft(null)}
-            />
-            <span className="score-slash">/</span>
-            <input
-              id="grade-max-score-input"
-              aria-label="คะแนนเต็ม"
-              type="number"
-              min={0}
-              step="any"
-              inputMode="decimal"
-              className="input max-score-input"
-              value={displayedMaxScore}
-              onChange={(e) => handleMaxScoreChange(e.target.value)}
-              onBlur={() => setMaxScoreDraft(null)}
-            />
+            {(() => {
+              const scoreVal = scoreResult.score;
+              const ratio =
+                scoreVal !== null && effectiveMaxScore > 0
+                  ? Math.max(0, Math.min(1, scoreVal / effectiveMaxScore))
+                  : 0;
+              const meterTone =
+                scoreVal === null
+                  ? 'neutral'
+                  : scoreVal <= 0
+                    ? 'zero'
+                    : effectiveMaxScore > 0 && scoreVal >= effectiveMaxScore
+                      ? 'full'
+                      : effectiveMaxScore > 0 && scoreVal < effectiveMaxScore / 2
+                        ? 'low'
+                        : 'normal';
+              return (
+                <div className={`score-field score-field--${meterTone}`}>
+                  <label htmlFor="grade-score-input" className="score-field-label">
+                    คะแนน
+                  </label>
+                  <input
+                    id="grade-score-input"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    className="score-input"
+                    value={displayedScore}
+                    onChange={(e) => handleScoreChange(e.target.value)}
+                    onBlur={() => setScoreDraft(null)}
+                  />
+                  <span className="score-slash" aria-hidden="true">
+                    /
+                  </span>
+                  <input
+                    id="grade-max-score-input"
+                    aria-label="คะแนนเต็ม"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    className="max-score-input"
+                    value={displayedMaxScore}
+                    onChange={(e) => handleMaxScoreChange(e.target.value)}
+                    onBlur={() => setMaxScoreDraft(null)}
+                  />
+                  <span className="score-meter-track" aria-hidden="true">
+                    <span
+                      className={`score-meter-fill score-meter-fill--${meterTone}`}
+                      style={{ width: `${Math.round(ratio * 100)}%` }}
+                    />
+                  </span>
+                </div>
+              );
+            })()}
             {manualScoreOverride !== null ? (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm score-reset-btn"
                 onClick={handleResetManualScore}
               >
                 คำนวณใหม่
@@ -1523,17 +1552,21 @@ export function GradeTab({
           </div>
 
           <div className="quick-score-row" role="group" aria-label="ปุ่มลัดคะแนน">
-            {bank.preferences.quickScores.map((q, index) => (
-              <button
-                key={`${q}-${index}`}
-                type="button"
-                className="quick-score-btn"
-                title={`ตั้งคะแนน ${q}`}
-                onClick={() => handleQuickScore(q)}
-              >
-                {q}
-              </button>
-            ))}
+            {bank.preferences.quickScores.map((q, index) => {
+              const isSelected = scoreResult.score !== null && Math.abs(scoreResult.score - q) < 0.001;
+              return (
+                <button
+                  key={`${q}-${index}`}
+                  type="button"
+                  className={`quick-score-btn${isSelected ? ' quick-score-btn--active' : ''}`}
+                  aria-pressed={isSelected}
+                  title={`ตั้งคะแนน ${q}`}
+                  onClick={() => handleQuickScore(q)}
+                >
+                  {q}
+                </button>
+              );
+            })}
           </div>
         </div>
 
