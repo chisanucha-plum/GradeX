@@ -43,6 +43,9 @@ describe('agentCursor overlay', () => {
     expect(styleText).toContain('#fbbc04');
     expect(styleText).toContain('#34a853');
     expect(styleText).toContain('#ffffff');
+    expect(styleText).toContain('border: 1.5px solid #1e3a8a;');
+    expect(styleText).toContain('border: 2px solid #1e3a8a;');
+    expect(styleText).not.toContain('border-color: #4285f4 #ea4335 #fbbc04 #34a853;');
     expect(cursor.getScale()).toBe(1.25);
     expect(layer?.style.getPropertyValue('--cursor-scale')).toBe('1.25');
 

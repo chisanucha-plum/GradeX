@@ -43,15 +43,11 @@ const CURSOR_STYLES = `
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14)) padding-box,
-    linear-gradient(120deg, #4285f4, #ea4335, #fbbc04, #34a853, #a142f4, #4285f4) border-box;
-  background-size: 100% 100%, 240% 240%;
-  box-shadow: 0 4px 14px -4px rgba(32, 33, 36, 0.22);
+  border: 1.5px solid #1e3a8a;
+  border-radius: 8px;
+  background: rgba(30, 58, 138, 0.08);
+  box-shadow: 0 4px 14px -4px rgba(15, 36, 84, 0.32);
   opacity: 0;
-  animation: cgh-rainbow-flow 3.2s linear infinite;
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
     width 220ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -141,14 +137,12 @@ const CURSOR_STYLES = `
   position: fixed;
   top: 0;
   left: 0;
-  width: calc(26px * var(--cursor-scale));
-  height: calc(26px * var(--cursor-scale));
-  margin-left: calc(-13px * var(--cursor-scale));
-  margin-top: calc(-13px * var(--cursor-scale));
+  width: calc(24px * var(--cursor-scale));
+  height: calc(24px * var(--cursor-scale));
+  margin-left: calc(-12px * var(--cursor-scale));
+  margin-top: calc(-12px * var(--cursor-scale));
   border-radius: 50%;
-  border-width: 2.5px;
-  border-style: solid;
-  border-color: #4285f4 #ea4335 #fbbc04 #34a853;
+  border: 2px solid #1e3a8a;
   opacity: 0;
   pointer-events: none;
 }
@@ -171,7 +165,6 @@ const CURSOR_STYLES = `
   .reticle {
     transition: opacity 120ms ease-out;
   }
-  .reticle,
   .tag,
   .pointer.scanning .dot,
   .ripple.pulse {
