@@ -420,21 +420,47 @@ describe('serviceWorker handleRuntimeRequest', () => {
       expect(mockChrome.tabs?.captureVisibleTab).not.toHaveBeenCalled();
     });
 
-    it('falls back to lh3 image CDN when Drive download returns HTML interstitial, and falls back to captureVisibleTab when no files download', async () => {
-      const refs: ClassroomFileRef[] = [
-        { driveId: '1BlockedDriveIdABCDEFG33', kind: 'drive', name: 'shot.png' },
+    it('fetches known image refs directly via lh3=w1280, falls back to lh3 when Drive returns HTML interstitial, and falls back to captureVisibleTab when all fail', async () => {
+      const imageRef: ClassroomFileRef[] = [
+        { driveId: '1DirectImageDriveIdABC11', kind: 'drive', name: 'shot.png' },
       ];
-      const mockChrome = createMockChrome({
-        tabs: {
-          query: vi.fn().mockResolvedValue([
-            { id: 22, url: 'https://classroom.google.com/c/1/a/2/submissions/s1', windowId: 6 },
-          ]),
-          sendMessage: vi.fn().mockResolvedValue(refs),
-          captureVisibleTab: vi.fn().mockResolvedValue('data:image/png;base64,iVBORw0KGgo='),
-        },
-      });
+      const unknownRef: ClassroomFileRef[] = [
+        { driveId: '1BlockedDriveIdABCDEFG33', kind: 'drive', name: 'submission_chunk' },
+      ];
+      const makeChromeFor = (refs: ClassroomFileRef[]) =>
+        createMockChrome({
+          tabs: {
+            query: vi.fn().mockResolvedValue([
+              { id: 22, url: 'https://classroom.google.com/c/1/a/2/submissions/s1', windowId: 6 },
+            ]),
+            sendMessage: vi.fn().mockResolvedValue(refs),
+            captureVisibleTab: vi.fn().mockResolvedValue('data:image/png;base64,iVBORw0KGgo='),
+          },
+        });
 
-      // 1. Primary Drive returns HTML login/interstitial, lh3 returns real image -> succeeds with source 'drive'
+      // 1. Known image extension hits lh3=w1280 directly in 1 round-trip without hitting drive.google.com/uc
+      const directLh3Fetch = vi.fn(async (url: string) => {
+        if (url.includes('lh3.googleusercontent.com/d/1DirectImageDriveIdABC11=w1280')) {
+          return new Response(new Uint8Array([137, 80, 78, 71]), {
+            status: 200,
+            headers: { 'Content-Type': 'image/png' },
+          });
+        }
+        return new Response('Unexpected URL', { status: 500 });
+      });
+      const viaDirect = (await handleRuntimeRequest(
+        { type: 'FETCH_CLASSROOM_FILES' },
+        makeChromeFor(imageRef),
+        directLh3Fetch as unknown as typeof fetch,
+      )) as FetchClassroomFilesResult;
+      expect(directLh3Fetch).toHaveBeenCalledTimes(1);
+      expect(viaDirect.ok).toBe(true);
+      if (viaDirect.ok) {
+        expect(viaDirect.source).toBe('drive');
+        expect(viaDirect.attachments[0]).toMatchObject({ kind: 'image', mimeType: 'image/png' });
+      }
+
+      // 2. Non-image ref where primary Drive returns HTML login/interstitial falls back to lh3=w1280
       const lh3Fetch = vi.fn(async (url: string) => {
         if (url.includes('drive.google.com/uc')) {
           return new Response('<html>Sign in</html>', {
@@ -442,7 +468,7 @@ describe('serviceWorker handleRuntimeRequest', () => {
             headers: { 'Content-Type': 'text/html' },
           });
         }
-        if (url.includes('lh3.googleusercontent.com/d/1BlockedDriveIdABCDEFG33')) {
+        if (url.includes('lh3.googleusercontent.com/d/1BlockedDriveIdABCDEFG33=w1280')) {
           return new Response(new Uint8Array([255, 216, 255, 224]), {
             status: 200,
             headers: { 'Content-Type': 'image/jpeg' },
@@ -451,6 +477,7 @@ describe('serviceWorker handleRuntimeRequest', () => {
         return new Response('Nope', { status: 403 });
       });
 
+      const mockChrome = makeChromeFor(unknownRef);
       const viaLh3 = (await handleRuntimeRequest(
         { type: 'FETCH_CLASSROOM_FILES' },
         mockChrome,
@@ -465,7 +492,7 @@ describe('serviceWorker handleRuntimeRequest', () => {
         });
       }
 
-      // 2. Both Drive and lh3 fail -> falls back to captureVisibleTab (source: 'capture')
+      // 3. Both Drive and lh3 fail -> falls back to captureVisibleTab (source: 'capture')
       const failingFetch = vi.fn().mockResolvedValue(new Response('Forbidden', { status: 403 }));
       const viaCapture = (await handleRuntimeRequest(
         { type: 'FETCH_CLASSROOM_FILES' },

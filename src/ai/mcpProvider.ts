@@ -9,7 +9,7 @@ import {
   type Subject,
 } from '../core/types';
 
-const DEFAULT_POLL_INTERVAL_MS = 1000;
+const DEFAULT_POLL_INTERVAL_MS = 250;
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
 function normalizeBridgeUrl(raw?: string): string {

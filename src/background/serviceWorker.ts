@@ -18,6 +18,8 @@ const CAPTURE_UNSUPPORTED_ERROR =
   'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน';
 const SAFE_DRIVE_ID_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{15,80}$/;
 const SAFE_FILE_KINDS = new Set(['drive', 'gdoc', 'gsheet', 'gslide']);
+const IMAGE_FILENAME_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
+const DEFAULT_LH3_WIDTH = 1280;
 
 const MAX_PNG_BYTES = 2 * 1024 * 1024;
 const HANDLED_REQUEST_TYPES = new Set<RuntimeRequest['type']>([
@@ -316,39 +318,59 @@ async function downloadClassroomFileRef(
   fetchImpl: typeof fetch,
 ): Promise<EvaluationAttachment | null> {
   const isHtmlExpected = /\.(?:html?|xhtml)$/i.test(ref.name ?? '');
+  const preferDirectLh3 = ref.kind === 'drive' && IMAGE_FILENAME_RE.test(ref.name ?? '');
   let response: Response | null = null;
+  let contentType = '';
 
-  try {
-    response = await fetchImpl(buildRefDownloadUrl(ref), {
-      method: 'GET',
-      credentials: 'include',
-    });
-  } catch {
-    response = null;
-  }
-
-  let contentType = (response?.headers.get('content-type') ?? '').toLowerCase();
-  const blockedOrHtml =
-    !response || !response.ok || (contentType.includes('text/html') && !isHtmlExpected);
-
-  if (blockedOrHtml && ref.kind === 'drive') {
+  if (preferDirectLh3) {
     try {
-      const retry = await fetchImpl(buildLh3ImageUrl(ref, 2400), {
+      const fastImg = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
         method: 'GET',
         credentials: 'include',
       });
-      const retryType = (retry.headers.get('content-type') ?? '').toLowerCase();
-      if (retry.ok && retryType.startsWith('image/')) {
-        response = retry;
-        contentType = retryType;
-      } else {
-        return null;
+      const fastType = (fastImg.headers.get('content-type') ?? '').toLowerCase();
+      if (fastImg.ok && fastType.startsWith('image/')) {
+        response = fastImg;
+        contentType = fastType;
       }
     } catch {
+      response = null;
+    }
+  }
+
+  if (!response) {
+    try {
+      response = await fetchImpl(buildRefDownloadUrl(ref), {
+        method: 'GET',
+        credentials: 'include',
+      });
+    } catch {
+      response = null;
+    }
+
+    contentType = (response?.headers.get('content-type') ?? '').toLowerCase();
+    const blockedOrHtml =
+      !response || !response.ok || (contentType.includes('text/html') && !isHtmlExpected);
+
+    if (blockedOrHtml && ref.kind === 'drive' && !preferDirectLh3) {
+      try {
+        const retry = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
+          method: 'GET',
+          credentials: 'include',
+        });
+        const retryType = (retry.headers.get('content-type') ?? '').toLowerCase();
+        if (retry.ok && retryType.startsWith('image/')) {
+          response = retry;
+          contentType = retryType;
+        } else {
+          return null;
+        }
+      } catch {
+        return null;
+      }
+    } else if (blockedOrHtml) {
       return null;
     }
-  } else if (blockedOrHtml) {
-    return null;
   }
 
   let bytes = new Uint8Array(await response!.arrayBuffer());
@@ -356,11 +378,12 @@ async function downloadClassroomFileRef(
 
   if (
     ref.kind === 'drive' &&
+    !preferDirectLh3 &&
     contentType.startsWith('image/') &&
     bytes.byteLength > ATTACHMENT_LIMITS.MAX_BINARY_BYTES
   ) {
     try {
-      const smaller = await fetchImpl(buildLh3ImageUrl(ref, 1600), {
+      const smaller = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
         method: 'GET',
         credentials: 'include',
       });

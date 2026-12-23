@@ -210,7 +210,7 @@ export async function fillAndOptionallyPostClassroomFields(
   if (result.commentFilled && commentInput) {
     await cursor.moveTo(commentInput, 'กรอกคอมเมนต์');
   }
-  const pollIntervalMs = options.pollIntervalMs ?? 50;
+  const pollIntervalMs = options.pollIntervalMs ?? 30;
   let currentResult: FillResult = result;
   let waitedForPost = false;
 
@@ -240,7 +240,7 @@ export async function fillAndOptionallyPostClassroomFields(
       while (readCommentText(commentInput).length > 0 && Date.now() < postSettleDeadline) {
         await delay(pollIntervalMs);
       }
-      const nextStudentDelayMs = options.nextStudentDelayMs ?? 150;
+      const nextStudentDelayMs = options.nextStudentDelayMs ?? 80;
       if (nextStudentDelayMs > 0) {
         await delay(nextStudentDelayMs);
       }
@@ -269,7 +269,7 @@ export async function fillAndOptionallyPostClassroomFields(
     if (currentResult.gradeFilled && gradeInput) {
       blurGradeInput(gradeInput);
     }
-    const scoreSettleDelayMs = options.scoreSettleDelayMs ?? 350;
+    const scoreSettleDelayMs = options.scoreSettleDelayMs ?? 180;
     if (scoreSettleDelayMs > 0) {
       await delay(scoreSettleDelayMs);
     }

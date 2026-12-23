@@ -1356,7 +1356,7 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
       { driveId: driveIds[3], kind: 'drive', name: 'midterm_4.png', authuser: '1' },
     ]);
     expect(forbiddenSpy).not.toHaveBeenCalled();
-    expect(doc.getElementById('f0')!.getAttribute('aria-selected')).toBe('true');
+    expect(doc.getElementById('f3')!.getAttribute('aria-selected')).toBe('true');
   });
 
   it('finds real Google Classroom Material 3 <li role="option" data-attachment-id> items regardless of Grade input nesting depth', async () => {

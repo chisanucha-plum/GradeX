@@ -66,8 +66,8 @@ export function initClassroomContentScript(
   const doc = options.doc ?? document;
   const win = options.win ?? window;
   const getHref = options.getHref ?? (() => win.location.href);
-  const debounceMs = options.debounceMs ?? 300;
-  const urlPollMs = options.urlPollMs ?? 500;
+  const debounceMs = options.debounceMs ?? 150;
+  const urlPollMs = options.urlPollMs ?? 200;
 
   const addListener =
     options.onMessageAddListener ??
@@ -169,6 +169,9 @@ export function initClassroomContentScript(
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(
           (result) => {
             sendResponse(result);
+            if (result.movedToNextStudent) {
+              scheduleCheck();
+            }
           },
           () => {
             sendResponse(

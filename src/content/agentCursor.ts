@@ -1,7 +1,7 @@
 const HOST_ID = 'cgh-agent-cursor-host';
 const AUTO_HIDE_MS = 1200;
-const GLIDE_MS = 220;
-const CLICK_WAIT_MS = 120;
+const GLIDE_MS = 110;
+const CLICK_WAIT_MS = 50;
 const SCAN_STEP_MS = 650;
 const DEFAULT_SCALE = 1.25;
 const MIN_SCALE = 0.75;
@@ -49,10 +49,10 @@ const CURSOR_STYLES = `
   box-shadow: 0 4px 14px -4px rgba(15, 36, 84, 0.32);
   opacity: 0;
   transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    height 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 150ms ease-out;
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 120ms ease-out;
 }
 .reticle.active {
   opacity: 1;
@@ -65,7 +65,7 @@ const CURSOR_STYLES = `
   align-items: flex-start;
   gap: 5px;
   will-change: transform;
-  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .pointer.scanning {
   transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1);

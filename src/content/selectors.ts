@@ -1288,7 +1288,7 @@ export async function collectClassroomFileRefs(
     if (i === initialIndex && hadInitialRef) continue;
     const card = cards[i];
     const cardName = extractElementFileName(card);
-    await cursor.moveTo(card, `อ่านไฟล์ ${i + 1}/${cards.length}`, { click: true });
+    await cursor.moveTo(card, `อ่านไฟล์ ${i + 1}/${cards.length}`, { settleMs: 0 });
     activateAttachmentCard(card);
 
     const deadline = Date.now() + perCardTimeoutMs;
@@ -1300,15 +1300,6 @@ export async function collectClassroomFileRefs(
         }
       }
       if (foundNew) break;
-      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
-    }
-  }
-
-  if (initialCard && !isCardSelected(initialCard)) {
-    await cursor.moveTo(initialCard, `ดึงครบ ${order.length} ไฟล์`, { click: true });
-    activateAttachmentCard(initialCard);
-    const restoreDeadline = Date.now() + Math.min(200, perCardTimeoutMs);
-    while (!isCardSelected(initialCard) && Date.now() <= restoreDeadline) {
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
   }

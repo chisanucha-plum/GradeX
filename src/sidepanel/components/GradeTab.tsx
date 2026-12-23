@@ -196,7 +196,7 @@ export function GradeTab({
   onClearGradingLogGroup,
   onNavigateClassroomUrl,
   onDownloadFile,
-  autoLoopSettleMs = 900,
+  autoLoopSettleMs = 350,
   onEvaluateAi,
   onOpenAiSettings,
 }: GradeTabProps) {
