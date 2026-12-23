@@ -47,8 +47,8 @@ type ImportMode = 'merge' | 'replace';
 
 const GEMINI_MODEL_PRESETS = [
   DEFAULT_GEMINI_MODEL,
-  'gemini-3.5-flash-lite',
-  'gemini-4-argon',
+  'gemini-helium',
+  'gemini-4-neon',
 ] as const;
 
 const SCOPE_LABELS: Record<CommentScope, string> = {

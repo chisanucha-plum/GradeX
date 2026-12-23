@@ -19,7 +19,7 @@ import {
 describe('core types constants', () => {
   it('pins schema version and default AI endpoints from spec', () => {
     expect(SCHEMA_VERSION).toBe(1);
-    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-4-hydrogen');
+    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
     expect(DEFAULT_LOCAL_BASE_URL).toBe('http://localhost:11434');
   });
 
@@ -126,7 +126,7 @@ describe('core types constants', () => {
     const evt: RuntimeEvent = { type: 'CLASSROOM_STATE_UPDATED', status };
 
     expect(bank.schemaVersion).toBe(1);
-    expect(aiConfig.geminiModel).toBe('gemini-4-hydrogen');
+    expect(aiConfig.geminiModel).toBe('gemini-3.5-flash-lite');
     expect(status.needsRefresh).toBe(false);
     expect(fillResult.gradeFilled).toBe(true);
     expect(captureOk.ok).toBe(true);

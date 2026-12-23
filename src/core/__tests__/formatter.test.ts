@@ -50,7 +50,7 @@ describe('formatCommentText', () => {
 });
 
 describe('buildEvaluationPrompt', () => {
-  it('includes subject/assignment rubricContext, every active comment ID/text/scope, and JSON schema', () => {
+  it('builds English-only prompt with rubricContext, short numeric comment IDs, idMap, and JSON schema', () => {
     const subject: Subject = {
       id: 'sub-1',
       name: 'Python พื้นฐาน',
@@ -89,18 +89,24 @@ describe('buildEvaluationPrompt', () => {
 
     const prompt = buildEvaluationPrompt({ subject, assignment, activeComments });
 
+    expect(prompt.systemInstruction).not.toMatch(/[\u0E00-\u0E7F]/);
     expect(prompt.systemInstruction).toContain('selectedCommentIds');
     expect(prompt.systemInstruction).toContain('summary');
+    expect(prompt.systemInstruction).toMatch(/English only/i);
 
     expect(prompt.userPrompt).toContain('Python พื้นฐาน');
     expect(prompt.userPrompt).toContain('เน้นการเขียนฟังก์ชันและการตั้งชื่อตัวแปร');
     expect(prompt.userPrompt).toContain('Lab 2: Loop');
     expect(prompt.userPrompt).toContain('ต้องใช้ for loop คำนวณผลรวม');
 
+    expect(prompt.idMap.get('1')).toBe('c-asn');
+    expect(prompt.idMap.get('2')).toBe('c-sub');
+    expect(prompt.idMap.get('3')).toBe('c-glb');
+    expect(prompt.userPrompt).toContain('1|-2|"ยังไม่ใช้ for"');
+    expect(prompt.userPrompt).toContain('2|+1|"อธิบาย f"');
+    expect(prompt.userPrompt).toContain('3|=0|"ส่งงานไม่ครบ"');
     for (const comment of activeComments) {
-      expect(prompt.userPrompt).toContain(comment.id);
-      expect(prompt.userPrompt).toContain(comment.text);
-      expect(prompt.userPrompt).toContain(comment.scope);
+      expect(prompt.userPrompt).not.toContain(comment.id);
     }
 
     expect(prompt.responseSchema).toEqual({
@@ -132,6 +138,23 @@ describe('parseAiEvaluationResponse', () => {
       selectedCommentIds: ['c2', 'c1'],
       summary: 'นักเรียนเขียนโค้ดถูกต้องส่วนใหญ่ แต่ยังขาดการใช้ loop',
       suggestedExtraNote: 'ควรเพิ่ม test case ขอบเขต',
+    });
+  });
+
+  it('maps short numeric string/integer IDs via idMap back to real comment IDs and deduplicates', () => {
+    const idMap = new Map([
+      ['1', 'c1'],
+      ['2', 'c2'],
+      ['3', 'c3'],
+    ]);
+    const raw = JSON.stringify({
+      selectedCommentIds: ['2', 1, '99', 'c1', '2'],
+      summary: 'Missing for loop and explanation.',
+    });
+
+    expect(parseAiEvaluationResponse(raw, validIds, idMap)).toEqual({
+      selectedCommentIds: ['c2', 'c1'],
+      summary: 'Missing for loop and explanation.',
     });
   });
 

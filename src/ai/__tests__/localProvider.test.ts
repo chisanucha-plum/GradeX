@@ -45,7 +45,7 @@ describe('evaluateWithLocalAi', () => {
             {
               message: {
                 content:
-                  '<think>ตรวจสอบโค้ดและรูปภาพ...</think>\n```json\n{"selectedCommentIds":["c-1","ghost-id","c-1"],"summary":"ยังไม่ใช้คำสั่ง for ตามโจทย์"}\n```',
+                  '<think>checking code...</think>\n```json\n{"selectedCommentIds":["1","99",1],"summary":"Missing for loop."}\n```',
               },
             },
           ],
@@ -110,7 +110,7 @@ describe('evaluateWithLocalAi', () => {
 
     expect(result).toEqual({
       selectedCommentIds: ['c-1'],
-      summary: 'ยังไม่ใช้คำสั่ง for ตามโจทย์',
+      summary: 'Missing for loop.',
     });
   });
 
@@ -120,8 +120,8 @@ describe('evaluateWithLocalAi', () => {
         JSON.stringify({
           message: {
             content: JSON.stringify({
-              selectedCommentIds: ['c-2'],
-              summary: 'พบการใช้ชื่อตัวแปรไม่เหมาะสม',
+              selectedCommentIds: [2],
+              summary: 'Invalid variable name.',
             }),
           },
         }),
@@ -168,7 +168,7 @@ describe('evaluateWithLocalAi', () => {
 
     expect(result).toEqual({
       selectedCommentIds: ['c-2'],
-      summary: 'พบการใช้ชื่อตัวแปรไม่เหมาะสม',
+      summary: 'Invalid variable name.',
     });
   });
 

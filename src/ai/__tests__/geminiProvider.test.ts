@@ -69,9 +69,9 @@ describe('evaluateWithGemini', () => {
   it('calls client.interactions.create with store: false, response_format, and mapped text/image/document inputs', async () => {
     const createMock = vi.fn().mockResolvedValue({
       output_text: JSON.stringify({
-        selectedCommentIds: ['c-1'],
-        summary: 'โค้ดยังใช้ while แทน for loop',
-        suggestedExtraNote: 'ลองทบทวน range()',
+        selectedCommentIds: ['1'],
+        summary: 'Uses while instead of for loop.',
+        suggestedExtraNote: 'Review range()',
       }),
     });
     const fakeClient: GeminiClientLike = {
@@ -107,7 +107,7 @@ describe('evaluateWithGemini', () => {
     ];
 
     const result = await evaluateWithGemini({
-      config: makeConfig({ geminiModel: 'gemini-4-hydrogen' }),
+      config: makeConfig({ geminiModel: 'gemini-helium' }),
       subject: sampleSubject,
       assignment: sampleAssignment,
       activeComments,
@@ -119,9 +119,11 @@ describe('evaluateWithGemini', () => {
     expect(createMock).toHaveBeenCalledTimes(1);
 
     const params = createMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(params.model).toBe('gemini-4-hydrogen');
+    expect(params.model).toBe('gemini-helium');
     expect(params.store).toBe(false);
+    expect(params.generation_config).toEqual({ thinking_level: 'low' });
     expect(typeof params.system_instruction).toBe('string');
+    expect(params.system_instruction as string).not.toMatch(/[\u0E00-\u0E7F]/);
     expect(params.response_format).toEqual({
       type: 'text',
       mime_type: 'application/json',
@@ -155,21 +157,20 @@ describe('evaluateWithGemini', () => {
 
     expect(result).toEqual({
       selectedCommentIds: ['c-1'],
-      summary: 'โค้ดยังใช้ while แทน for loop',
-      suggestedExtraNote: 'ลองทบทวน range()',
+      summary: 'Uses while instead of for loop.',
+      suggestedExtraNote: 'Review range()',
     });
   });
 
-  it('filters hallucinated comment IDs against activeComments IDs', async () => {
+  it('uses minimal thinking_level for flash-lite and maps short numeric IDs while stripping hallucinated IDs', async () => {
+    const createMock = vi.fn().mockResolvedValue({
+      output_text: JSON.stringify({
+        selectedCommentIds: ['2', '99', '1', '2'],
+        summary: 'Two issues found.',
+      }),
+    });
     const fakeClient: GeminiClientLike = {
-      interactions: {
-        create: vi.fn().mockResolvedValue({
-          output_text: JSON.stringify({
-            selectedCommentIds: ['c-2', 'fake-id', 'c-1', 'c-2'],
-            summary: 'ตรวจพบจุดปรับปรุง 2 จุด',
-          }),
-        }),
-      },
+      interactions: { create: createMock },
     };
 
     const result = await evaluateWithGemini({
@@ -179,6 +180,12 @@ describe('evaluateWithGemini', () => {
       clientFactory: () => fakeClient,
     });
 
+    expect(createMock.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        model: 'gemini-3.5-flash-lite',
+        generation_config: { thinking_level: 'minimal' },
+      }),
+    );
     expect(result.selectedCommentIds).toEqual(['c-2', 'c-1']);
   });
 
@@ -251,6 +258,7 @@ describe('testGeminiConnection', () => {
       expect.objectContaining({
         model: DEFAULT_GEMINI_MODEL,
         store: false,
+        generation_config: { thinking_level: 'minimal' },
       }),
     );
     expect(res.ok).toBe(true);

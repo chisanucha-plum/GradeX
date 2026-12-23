@@ -3,7 +3,7 @@
  */
 
 export const SCHEMA_VERSION = 1 as const;
-export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_LOCAL_BASE_URL = 'http://localhost:11434';
 export const DEFAULT_MCP_BRIDGE_URL = 'http://127.0.0.1:18765';
 export const DEFAULT_CURSOR_SCALE = 1.25;

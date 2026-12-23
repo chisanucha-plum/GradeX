@@ -66,17 +66,17 @@ export function buildEvaluationPrompt(input: EvaluationPromptInput): {
   systemInstruction: string;
   userPrompt: string;
   responseSchema: Record<string, unknown>;
+  idMap: Map<string, string>;
 } {
   const { subject, assignment, activeComments } = input;
 
   const systemInstruction = [
-    'คุณคือผู้ช่วยตรวจงานนักเรียน (You are a student assignment grading assistant).',
-    'วิเคราะห์ไฟล์งานที่แนบ (รูปภาพ โค้ด/ข้อความ หรือเอกสาร PDF) เทียบกับเกณฑ์และรายการคอมเมนต์ที่กำหนดให้เท่านั้น',
+    'Grade the attached student submission against the rubric and comment table.',
     'Rules:',
-    '1. In `selectedCommentIds`, select ONLY exact `id` values from the Active Comments table that clearly match observed issues or criteria in the student submission. Never invent or alter IDs.',
-    '2. Write `summary` in concise Thai (1-3 sentences) summarizing what was observed in the student work.',
-    '3. Provide optional `suggestedExtraNote` (a short 1-line Thai note) ONLY if there is an important observation not covered by any active comment.',
-    '4. Respond strictly with valid JSON matching the schema (`selectedCommentIds`, `summary`, optional `suggestedExtraNote`).',
+    '1. `selectedCommentIds`: return ONLY matching short IDs (e.g. "1", "2") from the table. Never invent IDs.',
+    '2. `summary`: concise English only (max 15 words, no Thai).',
+    '3. `suggestedExtraNote`: optional short English note (<=10 words, no Thai) ONLY for critical unlisted issues; omit if none.',
+    '4. Output strictly valid JSON matching the schema.',
   ].join('\n');
 
   const sections: string[] = [];
@@ -84,31 +84,34 @@ export function buildEvaluationPrompt(input: EvaluationPromptInput): {
   if (subject) {
     sections.push(`Subject: ${subject.name}`);
     if (subject.rubricContext?.trim()) {
-      sections.push(`Subject Rubric Context:\n${subject.rubricContext.trim()}`);
+      sections.push(`Subject Rubric:\n${subject.rubricContext.trim()}`);
     }
   }
 
   if (assignment) {
     sections.push(`Assignment: ${assignment.name}`);
     if (assignment.rubricContext?.trim()) {
-      sections.push(`Assignment Rubric Context:\n${assignment.rubricContext.trim()}`);
+      sections.push(`Assignment Rubric:\n${assignment.rubricContext.trim()}`);
     }
   }
 
+  const idMap = new Map<string, string>();
   if (activeComments.length === 0) {
-    sections.push('Active Comments: (none — return an empty array for selectedCommentIds)');
+    sections.push('Comments: none (return [])');
   } else {
-    const commentLines = activeComments.map(
-      (comment) =>
-        `- id: ${JSON.stringify(comment.id)} | scope: ${comment.scope} | scoreEffect: ${formatScoreEffect(comment)} | text: ${JSON.stringify(comment.text)}`,
-    );
-    sections.push(`Active Comments Lookup Table:\n${commentLines.join('\n')}`);
+    const commentLines = activeComments.map((comment, index) => {
+      const shortId = String(index + 1);
+      idMap.set(shortId, comment.id);
+      return `${shortId}|${formatScoreEffect(comment)}|${JSON.stringify(comment.text)}`;
+    });
+    sections.push(`Comments (id|effect|text):\n${commentLines.join('\n')}`);
   }
 
   return {
     systemInstruction,
     userPrompt: sections.join('\n\n'),
     responseSchema: structuredClone(EVALUATION_RESPONSE_SCHEMA),
+    idMap,
   };
 }
 
@@ -150,11 +153,13 @@ function parseJsonWithFenceFallback(text: string): unknown {
 
 /**
  * Parses and validates an AI evaluation response, stripping `<think>` blocks and
- * markdown code fences, filtering out unknown IDs, and deduplicating valid IDs.
+ * markdown code fences, resolving short numeric ID aliases via `idMap`, filtering
+ * out unknown IDs, and deduplicating valid IDs.
  */
 export function parseAiEvaluationResponse(
   rawText: string,
   validCommentIds: Set<string>,
+  idMap?: ReadonlyMap<string, string>,
 ): AiEvaluationResult {
   const cleaned = stripReasoning(rawText);
   const excerpt = buildExcerpt(rawText, 160);
@@ -179,13 +184,17 @@ export function parseAiEvaluationResponse(
   const selectedCommentIds: string[] = [];
   if (Array.isArray(record.selectedCommentIds)) {
     for (const candidate of record.selectedCommentIds) {
-      if (
-        typeof candidate === 'string' &&
-        validCommentIds.has(candidate) &&
-        !seen.has(candidate)
-      ) {
-        seen.add(candidate);
-        selectedCommentIds.push(candidate);
+      const key =
+        typeof candidate === 'string'
+          ? candidate.trim()
+          : typeof candidate === 'number' && Number.isInteger(candidate)
+            ? String(candidate)
+            : null;
+      if (!key) continue;
+      const resolvedId = idMap?.get(key) ?? key;
+      if (validCommentIds.has(resolvedId) && !seen.has(resolvedId)) {
+        seen.add(resolvedId);
+        selectedCommentIds.push(resolvedId);
       }
     }
   }

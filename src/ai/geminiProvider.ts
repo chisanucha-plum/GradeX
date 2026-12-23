@@ -27,6 +27,10 @@ function resolveModel(config: AiConfig): string {
   return config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
 }
 
+function resolveThinkingLevel(model: string): 'minimal' | 'low' {
+  return model.toLowerCase().includes('flash-lite') ? 'minimal' : 'low';
+}
+
 function extractHttpStatus(err: unknown): number | null {
   if (typeof err !== 'object' || err === null) {
     return null;
@@ -119,7 +123,7 @@ export async function evaluateWithGemini(args: {
 
   const client = (args.clientFactory ?? defaultClientFactory)(apiKey);
   const model = resolveModel(args.config);
-  const { systemInstruction, userPrompt, responseSchema } = buildEvaluationPrompt({
+  const { systemInstruction, userPrompt, responseSchema, idMap } = buildEvaluationPrompt({
     subject: args.subject,
     assignment: args.assignment,
     activeComments: args.activeComments,
@@ -137,6 +141,9 @@ export async function evaluateWithGemini(args: {
       store: false,
       system_instruction: systemInstruction,
       input,
+      generation_config: {
+        thinking_level: resolveThinkingLevel(model),
+      },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -153,7 +160,7 @@ export async function evaluateWithGemini(args: {
   }
 
   const validIds = new Set(args.activeComments.map((comment) => comment.id));
-  return parseAiEvaluationResponse(rawText, validIds);
+  return parseAiEvaluationResponse(rawText, validIds, idMap);
 }
 
 /**
@@ -179,6 +186,9 @@ export async function testGeminiConnection(
     await client.interactions.create({
       model,
       store: false,
+      generation_config: {
+        thinking_level: resolveThinkingLevel(model),
+      },
       input: 'Reply with OK',
     });
     return {

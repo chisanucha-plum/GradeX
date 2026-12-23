@@ -198,7 +198,7 @@ export async function evaluateWithLocalAi(args: {
   const fetchImpl = args.fetchFn ?? fetch;
   const format = args.config.localApiFormat;
   const endpoint = buildLocalEndpoint(args.config.localBaseUrl, format);
-  const { systemInstruction, userPrompt } = buildEvaluationPrompt({
+  const { systemInstruction, userPrompt, idMap } = buildEvaluationPrompt({
     subject: args.subject,
     assignment: args.assignment,
     activeComments: args.activeComments,
@@ -221,7 +221,7 @@ export async function evaluateWithLocalAi(args: {
   }
 
   const validIds = new Set(args.activeComments.map((comment) => comment.id));
-  return parseAiEvaluationResponse(rawContent, validIds);
+  return parseAiEvaluationResponse(rawContent, validIds, idMap);
 }
 
 /**
