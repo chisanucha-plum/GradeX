@@ -232,6 +232,26 @@ function assertValidAttachmentMeta(
   return { kind, mimeType: resolveMimeType(name, rawMimeType, kind) };
 }
 
+function sniffNotebookMime(bytes: Uint8Array): string | null {
+  if (bytes.byteLength === 0 || bytes.byteLength > ATTACHMENT_LIMITS.MAX_BINARY_BYTES) {
+    return null;
+  }
+  let i = 0;
+  while (i < bytes.length && (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d)) {
+    i += 1;
+  }
+  if (bytes[i] !== 0x7b) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes)) as { cells?: unknown };
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.cells)) {
+      return 'application/x-ipynb+json';
+    }
+  } catch {
+    // Not a JSON notebook.
+  }
+  return null;
+}
+
 export function bytesToAttachment(input: {
   name: string;
   mimeType: string;
@@ -239,16 +259,20 @@ export function bytesToAttachment(input: {
   existingCount: number;
 }): EvaluationAttachment {
   const sizeBytes = input.bytes.byteLength;
+  const effectiveMime =
+    classifyFileKind(input.name, input.mimeType) === null
+      ? (sniffNotebookMime(input.bytes) ?? input.mimeType)
+      : input.mimeType;
   const { kind, mimeType } = assertValidAttachmentMeta(
     input.name,
-    input.mimeType,
+    effectiveMime,
     sizeBytes,
     input.existingCount,
   );
 
   if (kind === 'text') {
     const decoded = new TextDecoder('utf-8').decode(input.bytes);
-    const textContent = isNotebookFile(input.name, input.mimeType)
+    const textContent = isNotebookFile(input.name, effectiveMime)
       ? extractNotebookText(decoded)
       : decoded;
     return {

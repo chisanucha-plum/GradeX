@@ -231,4 +231,21 @@ describe('bytesToAttachment', () => {
     expect(att.textContent).toContain('ZeroDivisionError: division by zero');
     expect(att.textContent).toContain('# Output: (ไม่มีผลลัพธ์ / ยังไม่ได้รัน)');
   });
+
+  it('sniffs Jupyter notebook JSON even when filename lacks a dot extension (e.g. เงื่อนไขipynb)', () => {
+    const notebookJson = JSON.stringify({
+      nbformat: 4,
+      cells: [{ cell_type: 'code', source: 'print(123)', outputs: [{ output_type: 'stream', text: '123\n' }] }],
+    });
+    const att = bytesToAttachment({
+      name: 'เงื่อนไขipynb',
+      mimeType: 'application/octet-stream',
+      bytes: new TextEncoder().encode(notebookJson),
+      existingCount: 0,
+    });
+    expect(att.kind).toBe('text');
+    expect(att.mimeType).toBe('application/x-ipynb+json');
+    expect(att.textContent).toContain('print(123)');
+    expect(att.textContent).toContain('123');
+  });
 });
