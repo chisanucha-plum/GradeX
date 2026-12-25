@@ -144,6 +144,14 @@ export function isElementVisible(el: Element): boolean {
   return isElementDisplayed(el);
 }
 
+export function readExistingGrade(gradeInput: HTMLInputElement | null): number | null {
+  if (!gradeInput) return null;
+  const raw = (gradeInput.value ?? '').trim();
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 export function detectMaxScore(doc: Document, gradeInput?: HTMLInputElement | null): number | null {
   const target = gradeInput === undefined ? findGradeInput(doc) : gradeInput;
   if (!target) {
@@ -927,6 +935,7 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
       canFillGrade: false,
       canFillComment: false,
       detectedMaxScore: null,
+      existingGrade: null,
       studentKey: null,
       studentName: null,
       studentUrl: null,
@@ -947,6 +956,7 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
     canFillGrade: gradeInput !== null,
     canFillComment: commentInput !== null,
     detectedMaxScore: detectMaxScore(doc, gradeInput),
+    existingGrade: readExistingGrade(gradeInput),
     studentKey,
     studentName,
     studentUrl: studentKey ? href : null,

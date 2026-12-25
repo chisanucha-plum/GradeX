@@ -1688,4 +1688,136 @@ describe('GradeTab', () => {
       fillOk: true,
     });
   });
+
+  it('skips already-graded students immediately in continuous auto-loop without fetching files or calling AI', async () => {
+    const user = userEvent.setup();
+    const base = createSeedGradingBank();
+    const loopBank: GradingBankData = {
+      ...base,
+      preferences: {
+        ...base.preferences,
+        aiPanelExpanded: true,
+        fillCommentEnabled: false,
+        autoNextStudent: true,
+        skipGradedInAutoLoop: true,
+      },
+    };
+    const mcpConfig: AiConfig = { ...createDefaultAiConfig(), provider: 'mcp' };
+
+    const statusGraded: ClassroomStatus = {
+      onClassroom: true,
+      canFillGrade: true,
+      canFillComment: true,
+      detectedMaxScore: 10,
+      existingGrade: 9,
+      studentKey: 'stu-graded-1',
+      studentName: 'Student Done',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-graded-1',
+    };
+    const statusUngraded: ClassroomStatus = {
+      onClassroom: true,
+      canFillGrade: true,
+      canFillComment: true,
+      detectedMaxScore: 10,
+      existingGrade: null,
+      studentKey: 'stu-ungraded-2',
+      studentName: 'Student Pending',
+      studentUrl: 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-ungraded-2',
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true as const,
+      source: 'drive' as const,
+      attachments: [
+        {
+          id: 'att-u2',
+          name: 'code.py',
+          kind: 'text' as const,
+          mimeType: 'text/x-python',
+          sizeBytes: 12,
+          textContent: 'print(1)',
+        },
+      ],
+    });
+    const evalMock = vi.fn().mockResolvedValue({
+      selectedCommentIds: [],
+      summary: 'All good.',
+    });
+    const logSpy = vi.fn();
+    let rerenderFn!: (ui: React.ReactElement) => void;
+
+    const applyMock = vi.fn().mockImplementation(async (payload) => {
+      if (payload.skipOnly) {
+        rerenderFn(
+          <GradeTab
+            {...makeProps({
+              bank: loopBank,
+              aiConfig: mcpConfig,
+              classroomStatus: statusUngraded,
+              resetSignal: 1,
+              onFetchClassroomFiles: fetchMock,
+              onEvaluateAi: evalMock,
+              onApplyToClassroom: applyMock,
+              onRecordGradingLog: logSpy,
+              autoLoopSettleMs: 10,
+            })}
+          />,
+        );
+        return {
+          result: {
+            gradeFilled: false,
+            commentFilled: false,
+            gradeSkipped: true,
+            commentSkipped: true,
+            movedToNextStudent: true,
+            detectedMaxScore: 10,
+          },
+          copiedToClipboard: false,
+          notice: 'มีคะแนนแล้ว • ข้ามไปคนถัดไป',
+          tone: 'success' as const,
+        };
+      }
+      return {
+        result: {
+          gradeFilled: true,
+          commentFilled: false,
+          gradeSkipped: false,
+          commentSkipped: true,
+          movedToNextStudent: false,
+          detectedMaxScore: 10,
+        },
+        copiedToClipboard: false,
+        notice: 'กรอกคะแนนแล้ว',
+        tone: 'success' as const,
+      };
+    });
+
+    const rendered = render(
+      <GradeTab
+        {...makeProps({
+          bank: loopBank,
+          aiConfig: mcpConfig,
+          classroomStatus: statusGraded,
+          onFetchClassroomFiles: fetchMock,
+          onEvaluateAi: evalMock,
+          onApplyToClassroom: applyMock,
+          onRecordGradingLog: logSpy,
+          autoLoopSettleMs: 10,
+        })}
+      />,
+    );
+    rerenderFn = rendered.rerender;
+
+    expect(screen.getByTestId('existing-grade-pill')).toHaveTextContent('ตรวจแล้ว 9/10');
+
+    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await waitFor(() => expect(evalMock).toHaveBeenCalledTimes(1));
+
+    // Student 1 skipped via skipOnly without fetch/AI; Student 2 fetched, evaluated, filled, and logged.
+    expect(applyMock).toHaveBeenCalledTimes(2);
+    expect(applyMock.mock.calls[0][0]).toMatchObject({ skipOnly: true, autoNextStudent: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy.mock.calls[0][0]).toMatchObject({ studentName: 'Student Pending', source: 'auto-loop' });
+  });
 });

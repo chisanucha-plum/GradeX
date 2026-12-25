@@ -203,6 +203,36 @@ export async function fillAndOptionallyPostClassroomFields(
   options: FillActionOptions = {},
 ): Promise<FillResult> {
   const cursor = getAgentCursor(doc);
+
+  if (payload.skipOnly) {
+    const gradeInput = findGradeInput(doc);
+    const detectedMaxScore = detectMaxScore(doc, gradeInput);
+    const nextBtn = findNextStudentButton(doc);
+    if (nextBtn && isButtonEnabled(nextBtn)) {
+      await cursor.moveTo(nextBtn, 'ข้าม (ตรวจแล้ว)', { click: true });
+      const ViewMouseEvent = nextBtn.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
+      nextBtn.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      nextBtn.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
+      nextBtn.click();
+      return {
+        gradeFilled: false,
+        commentFilled: false,
+        gradeSkipped: true,
+        commentSkipped: true,
+        detectedMaxScore,
+        movedToNextStudent: true,
+      };
+    }
+    return {
+      gradeFilled: false,
+      commentFilled: false,
+      gradeSkipped: true,
+      commentSkipped: true,
+      detectedMaxScore,
+      movedToNextStudent: false,
+    };
+  }
+
   const { result, gradeInput, commentInput } = fillClassroomFieldsInternal(doc, payload);
   if (result.gradeFilled && gradeInput && payload.score !== null) {
     await cursor.moveTo(gradeInput, `กรอกคะแนน ${payload.score}`);

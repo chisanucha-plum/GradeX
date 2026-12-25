@@ -6,6 +6,7 @@ import {
   createSeedGradingBank,
   deleteAssignmentCascade,
   deleteSubjectCascade,
+  duplicateAssignment,
   mergeGradingBank,
   serializeGradingBankExport,
   validateGradingBank,
@@ -947,6 +948,35 @@ describe('deleteSubjectCascade & deleteAssignmentCascade', () => {
     expect(after.preferences.lastSelectedSubjectId).toBe(pythonSubjectId);
     expect(after.preferences.lastSelectedAssignmentId).toBeUndefined();
     expect(validateGradingBank(after).ok).toBe(true);
+  });
+
+  it('duplicateAssignment clones rubric, maxScore, scoringBase, and assignment comments with unique copy names', () => {
+    const base = createSeedGradingBank();
+    const source = base.assignments[0];
+    const sourceComments = base.comments.filter(
+      (c) => c.scope === 'assignment' && c.assignmentId === source.id,
+    );
+
+    const first = duplicateAssignment(base, source.id);
+    expect(first).not.toBeNull();
+    expect(first!.created.name).toBe(`${source.name} (สำเนา)`);
+    expect(first!.created.id).not.toBe(source.id);
+    expect(first!.created.maxScore).toBe(source.maxScore);
+    expect(first!.created.scoringBase).toBe(source.scoringBase);
+    expect(first!.created.rubricContext).toBe(source.rubricContext);
+
+    const clonedComments = first!.bank.comments.filter(
+      (c) => c.scope === 'assignment' && c.assignmentId === first!.created.id,
+    );
+    expect(clonedComments).toHaveLength(sourceComments.length);
+    expect(clonedComments.map((c) => [c.text, c.scoreMode, c.scoreValue])).toEqual(
+      sourceComments.map((c) => [c.text, c.scoreMode, c.scoreValue]),
+    );
+    expect(validateGradingBank(first!.bank).ok).toBe(true);
+
+    const second = duplicateAssignment(first!.bank, first!.created.id);
+    expect(second?.created.name).toBe(`${source.name} (สำเนา 2)`);
+    expect(validateGradingBank(second!.bank).ok).toBe(true);
   });
 });
 

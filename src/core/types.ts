@@ -64,6 +64,7 @@ export interface AppPreferences {
   fillCommentEnabled?: boolean;
   autoPostComment?: boolean;
   autoNextStudent?: boolean;
+  skipGradedInAutoLoop?: boolean;
   autoLatePenaltyEnabled?: boolean;
   latePenaltyPoints?: number;
   autoMatchContext?: boolean;
@@ -119,6 +120,7 @@ export interface ClassroomStatus {
   canFillGrade: boolean;
   canFillComment: boolean;
   detectedMaxScore: number | null;
+  existingGrade?: number | null;
   studentKey: string | null;
   studentName?: string | null;
   studentUrl?: string | null;
@@ -157,6 +159,7 @@ export interface FillClassroomPayload {
   commentFillMode: CommentFillMode;
   autoPostComment?: boolean;
   autoNextStudent?: boolean;
+  skipOnly?: boolean;
 }
 
 export interface FillResult {

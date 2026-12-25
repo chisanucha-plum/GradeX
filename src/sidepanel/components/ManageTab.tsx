@@ -3,6 +3,7 @@ import {
   createSeedGradingBank,
   deleteAssignmentCascade,
   deleteSubjectCascade,
+  duplicateAssignment,
   mergeGradingBank,
   serializeGradingBankExport,
   validateGradingBank,
@@ -502,6 +503,24 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
       }),
       () => {
         setEditingAssignmentId(null);
+      },
+    );
+  };
+
+  const handleDuplicateAssignment = (assignmentId: string) => {
+    let createdCopy: Assignment | null = null;
+    void applyBankMutation(
+      (curr) => {
+        const res = duplicateAssignment(curr, assignmentId);
+        if (!res) return curr;
+        createdCopy = res.created;
+        return res.bank;
+      },
+      () => {
+        if (createdCopy) {
+          setSelectedAssignmentId(createdCopy.id);
+          startEditAssignment(createdCopy);
+        }
       },
     );
   };
@@ -1118,6 +1137,15 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
                         }
                       >
                         <ChevronIcon direction="down" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-label={`ทำซ้ำใบงาน ${assignment.name}`}
+                        title="คัดลอกคะแนนเต็ม เกณฑ์ AI และคอมเมนต์ของใบงานนี้"
+                        onClick={() => handleDuplicateAssignment(assignment.id)}
+                      >
+                        ทำซ้ำ
                       </button>
                       <button
                         type="button"
@@ -2079,6 +2107,15 @@ function GeneralBackupSection({
             onChange={(e) => updatePreferences({ autoPostComment: e.target.checked })}
           />
           <span>โพสต์คอมเมนต์อัตโนมัติหลังกรอก (ไม่กดปุ่ม Return)</span>
+        </label>
+
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={bank.preferences.skipGradedInAutoLoop ?? true}
+            onChange={(e) => updatePreferences({ skipGradedInAutoLoop: e.target.checked })}
+          />
+          <span>ข้ามนักเรียนที่มีคะแนนอยู่แล้วอัตโนมัติระหว่างตรวจต่อเนื่อง</span>
         </label>
 
         <label className="switch-row">

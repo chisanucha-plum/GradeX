@@ -19,6 +19,7 @@ import {
   type CommentScope,
   type EvaluationAttachment,
   type FetchClassroomFilesResult,
+  type FillClassroomPayload,
   type GradingBankData,
   type GradingLogEntry,
   type GradingLogSource,
@@ -51,13 +52,7 @@ export interface GradeTabProps {
   onToggleAutoPostComment?: (enabled: boolean) => void;
   onToggleAutoNextStudent?: (enabled: boolean) => void;
   onQuickAddComment: (input: QuickAddCommentInput) => CommentItem | Promise<CommentItem>;
-  onApplyToClassroom: (payload: {
-    score: number | null;
-    commentText: string;
-    commentFillMode: GradingBankData['preferences']['commentFillMode'];
-    autoPostComment?: boolean;
-    autoNextStudent?: boolean;
-  }) => Promise<ApplyOutcome>;
+  onApplyToClassroom: (payload: FillClassroomPayload) => Promise<ApplyOutcome>;
   onCopyText: (text: string) => Promise<boolean> | boolean;
   onCaptureTab: () => Promise<CaptureTabResult>;
   onFetchClassroomFiles?: () => Promise<FetchClassroomFilesResult>;
@@ -798,6 +793,24 @@ export function GradeTab({
     scheduleNextLoopStudent(currentKey, loopRunIdRef.current);
   }, [classroomStatus.studentKey]);
 
+  const awaitNextLoopStudent = (startedStudentKey: string | null, runId: number) => {
+    const latestKey = classroomStatusRef.current.studentKey;
+    if (latestKey && latestKey !== startedStudentKey) {
+      scheduleNextLoopStudent(latestKey, runId);
+      return;
+    }
+    waitingForNextFromKeyRef.current = startedStudentKey ?? '__unknown__';
+    // shortcut: 8s wait for Classroom SPA student transition; stops loop cleanly if stuck.
+    loopTimeoutRef.current = setTimeout(() => {
+      if (autoLoopRef.current && runId === loopRunIdRef.current) {
+        stopAutoLoop(
+          { notice: 'หน้าเว็บไม่เปลี่ยนไปคนถัดไป หยุดตรวจต่อเนื่อง', tone: 'warning' },
+          'next-student-timeout',
+        );
+      }
+    }, 8000);
+  };
+
   const runEvaluation = async (autoAdvance: boolean) => {
     if (!isAiConfigured(aiConfig) || isEvaluating || isFetchingFiles) {
       return;
@@ -808,6 +821,65 @@ export function GradeTab({
     const startedStatus = classroomStatusRef.current;
     const startedStudentKey = startedStatus.studentKey;
     const startedManualScoreOverride = autoAdvance ? null : manualScoreOverride;
+
+    const skipGradedEnabled = bank.preferences.skipGradedInAutoLoop ?? true;
+    if (
+      autoAdvance &&
+      skipGradedEnabled &&
+      startedStatus.existingGrade !== null &&
+      startedStatus.existingGrade !== undefined
+    ) {
+      if (startedStudentKey) {
+        gradedKeysRef.current.add(startedStudentKey);
+      }
+      setIsApplying(true);
+      try {
+        const outcome = await onApplyToClassroom({
+          score: null,
+          commentText: '',
+          commentFillMode: bank.preferences.commentFillMode,
+          autoPostComment: false,
+          autoNextStudent: true,
+          skipOnly: true,
+        });
+        if (!autoLoopRef.current || runId !== loopRunIdRef.current) {
+          return;
+        }
+        setIsApplying(false);
+        const nameLabel = startedStatus.studentName?.trim();
+        const skipNotice =
+          outcome.result.movedToNextStudent === true
+            ? nameLabel
+              ? `ข้าม ${nameLabel} (มีคะแนน ${startedStatus.existingGrade} แล้ว)`
+              : outcome.notice
+            : outcome.result.movedToNextStudent === false
+              ? 'ตรวจต่อเนื่องครบทุกคนแล้ว'
+              : outcome.notice;
+        setActionNotice({ notice: skipNotice, tone: outcome.tone });
+
+        if (outcome.result.movedToNextStudent !== true) {
+          stopAutoLoop(
+            { notice: skipNotice, tone: outcome.tone },
+            outcome.result.movedToNextStudent === false ? 'no-next-student' : 'skip-failed',
+          );
+          return;
+        }
+
+        awaitNextLoopStudent(startedStudentKey, runId);
+      } catch (skipErr) {
+        if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
+        setIsApplying(false);
+        stopAutoLoop(
+          {
+            notice: skipErr instanceof Error ? skipErr.message : 'ไม่สามารถข้ามไปคนถัดไปได้',
+            tone: 'error',
+          },
+          'skip-error',
+        );
+      }
+      return;
+    }
+
     let evalAttachments = attachmentsRef.current;
 
     if (evalAttachments.length === 0) {
@@ -963,21 +1035,7 @@ export function GradeTab({
           return;
         }
 
-        const latestKey = classroomStatusRef.current.studentKey;
-        if (latestKey && latestKey !== startedStudentKey) {
-          scheduleNextLoopStudent(latestKey, runId);
-        } else {
-          waitingForNextFromKeyRef.current = startedStudentKey ?? '__unknown__';
-          // shortcut: 8s wait for Classroom SPA student transition; stops loop cleanly if stuck.
-          loopTimeoutRef.current = setTimeout(() => {
-            if (autoLoopRef.current && runId === loopRunIdRef.current) {
-              stopAutoLoop(
-                { notice: 'หน้าเว็บไม่เปลี่ยนไปคนถัดไป หยุดตรวจต่อเนื่อง', tone: 'warning' },
-                'next-student-timeout',
-              );
-            }
-          }, 8000);
-        }
+        awaitNextLoopStudent(startedStudentKey, runId);
       } catch (applyErr) {
         if (!autoLoopRef.current || runId !== loopRunIdRef.current) return;
         setIsApplying(false);
@@ -1241,9 +1299,22 @@ export function GradeTab({
           </div>
 
           <div className="status-row">
-            <span className={`status-pill status-pill--${statusPill.tone}`}>
-              {statusPill.label}
-            </span>
+            <div className="status-pills">
+              <span className={`status-pill status-pill--${statusPill.tone}`}>
+                {statusPill.label}
+              </span>
+              {classroomStatus.onClassroom &&
+              classroomStatus.existingGrade !== null &&
+              classroomStatus.existingGrade !== undefined ? (
+                <span
+                  className="graded-pill tabular-num"
+                  data-testid="existing-grade-pill"
+                  title="นักเรียนคนนี้มีคะแนนใน Classroom อยู่แล้ว"
+                >
+                  {`ตรวจแล้ว ${classroomStatus.existingGrade}/${effectiveMaxScore}`}
+                </span>
+              ) : null}
+            </div>
             <button
               type="button"
               className={`history-trigger-btn tabular-num${activeGroupLogStats.review > 0 ? ' history-trigger-btn--alert' : ''}`}

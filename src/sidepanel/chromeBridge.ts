@@ -107,6 +107,18 @@ function buildOutcomeSummary(
   }
 
   if (result.gradeSkipped && result.commentSkipped) {
+    if (result.movedToNextStudent) {
+      return {
+        tone: 'success',
+        notice: 'มีคะแนนแล้ว • ข้ามไปคนถัดไป',
+      };
+    }
+    if (requestedAutoNext && result.movedToNextStudent === false) {
+      return {
+        tone: 'success',
+        notice: 'มีคะแนนแล้ว (ไม่พบคนถัดไป)',
+      };
+    }
     return {
       tone: 'warning',
       notice: 'ยังไม่มีคะแนนหรือคอมเมนต์',

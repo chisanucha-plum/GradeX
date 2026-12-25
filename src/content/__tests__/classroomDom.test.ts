@@ -1598,5 +1598,47 @@ describe('extractClassroomFileRefs & EXTRACT_CLASSROOM_FILES', () => {
     const offline = inspectClassroomPage(comboboxDoc, 'https://example.com/');
     expect(offline.studentName).toBeNull();
     expect(offline.studentUrl).toBeNull();
+    expect(offline.existingGrade).toBeNull();
+  });
+
+  it('detects existingGrade (including 0) and skipOnly advances to Next student without modifying grade or clicking Return', async () => {
+    const href = 'https://classroom.google.com/u/0/g/tg/C1/A2/stu-graded';
+    const doc = createDoc(`
+      <header>
+        <button aria-haspopup="listbox">Atipat Aissara</button>
+        <button id="next-btn" aria-label="Next student">&gt;</button>
+        <button id="return-btn">Return</button>
+      </header>
+      <aside>
+        <input id="grade-in" aria-label="Enter grade" value="0" /><span>/10</span>
+        <textarea id="comment-in" aria-label="Add private comment"></textarea>
+      </aside>
+    `);
+    const nextSpy = vi.fn();
+    const returnSpy = vi.fn();
+    doc.getElementById('next-btn')!.addEventListener('click', nextSpy);
+    doc.getElementById('return-btn')!.addEventListener('click', returnSpy);
+
+    expect(inspectClassroomPage(doc, href).existingGrade).toBe(0);
+    (doc.getElementById('grade-in') as HTMLInputElement).value = '9.5';
+    expect(inspectClassroomPage(doc, href).existingGrade).toBe(9.5);
+
+    const res = await fillAndOptionallyPostClassroomFields(doc, {
+      score: null,
+      commentText: '',
+      commentFillMode: 'replace',
+      autoPostComment: false,
+      autoNextStudent: true,
+      skipOnly: true,
+    });
+    expect(res.movedToNextStudent).toBe(true);
+    expect(res.gradeFilled).toBe(false);
+    expect(res.commentFilled).toBe(false);
+    expect((doc.getElementById('grade-in') as HTMLInputElement).value).toBe('9.5');
+    expect(nextSpy).toHaveBeenCalledTimes(1);
+    expect(returnSpy).not.toHaveBeenCalled();
+
+    (doc.getElementById('grade-in') as HTMLInputElement).value = '';
+    expect(inspectClassroomPage(doc, href).existingGrade).toBeNull();
   });
 });

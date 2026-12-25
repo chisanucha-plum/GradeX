@@ -35,6 +35,7 @@ function serializeStatus(status: ClassroomStatus): string {
     status.canFillGrade,
     status.canFillComment,
     status.detectedMaxScore,
+    status.existingGrade ?? null,
     status.studentKey,
     status.studentName ?? null,
     status.studentUrl ?? null,
@@ -165,7 +166,11 @@ export function initClassroomContentScript(
         isScanningFiles = false;
         syncSuppressedStatus();
       }
-      if (message.payload?.autoPostComment || message.payload?.autoNextStudent) {
+      if (
+        message.payload?.skipOnly ||
+        message.payload?.autoPostComment ||
+        message.payload?.autoNextStudent
+      ) {
         void fillAndOptionallyPostClassroomFields(doc, message.payload).then(
           (result) => {
             sendResponse(result);
@@ -185,7 +190,11 @@ export function initClassroomContentScript(
         );
         return true;
       }
-      sendResponse(fillClassroomFields(doc, message.payload));
+      const syncResult = fillClassroomFields(doc, message.payload);
+      if (syncResult.gradeFilled) {
+        syncSuppressedStatus();
+      }
+      sendResponse(syncResult);
     }
   });
 

@@ -1505,4 +1505,52 @@ describe('ManageTab & App integration', () => {
       expect(setAgentCursorState).toHaveBeenLastCalledWith(undefined, undefined, 2.1);
     });
   });
+
+  it('duplicates an assignment with its rubric and comments via ทำซ้ำ and toggles skipGradedInAutoLoop', async () => {
+    const user = userEvent.setup();
+    const harness = makeTestHarness();
+
+    render(
+      <App
+        storageClient={harness.storageClient}
+        bridge={harness.bridge}
+        evaluateAi={harness.evaluateAi}
+        testConnection={harness.testConnection}
+        downloadJson={harness.downloadJson}
+      />,
+    );
+
+    await screen.findByLabelText('รายวิชา');
+    const initialBank = harness.store.gradingBank as GradingBankData;
+    const sourceAssignment = initialBank.assignments[0];
+    const sourceCommentCount = initialBank.comments.filter(
+      (c) => c.scope === 'assignment' && c.assignmentId === sourceAssignment.id,
+    ).length;
+
+    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
+    await user.click(screen.getByRole('button', { name: `ทำซ้ำใบงาน ${sourceAssignment.name}` }));
+
+    await waitFor(() => {
+      const savedBank = harness.store.gradingBank as GradingBankData;
+      expect(savedBank.assignments).toHaveLength(initialBank.assignments.length + 1);
+      const copy = savedBank.assignments.find((a) => a.name === `${sourceAssignment.name} (สำเนา)`);
+      expect(copy).toBeDefined();
+      const copiedComments = savedBank.comments.filter(
+        (c) => c.scope === 'assignment' && c.assignmentId === copy!.id,
+      );
+      expect(copiedComments).toHaveLength(sourceCommentCount);
+    });
+    expect(screen.getByTestId('edit-assignment-form')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    const skipToggle = screen.getByLabelText(
+      'ข้ามนักเรียนที่มีคะแนนอยู่แล้วอัตโนมัติระหว่างตรวจต่อเนื่อง',
+    ) as HTMLInputElement;
+    expect(skipToggle.checked).toBe(true);
+    await user.click(skipToggle);
+    await waitFor(() => {
+      const savedBank = harness.store.gradingBank as GradingBankData;
+      expect(savedBank.preferences.skipGradedInAutoLoop).toBe(false);
+    });
+  });
 });

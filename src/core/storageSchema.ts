@@ -171,6 +171,9 @@ function clonePreferences(
       : {}),
     ...(prefs.autoPostComment !== undefined ? { autoPostComment: prefs.autoPostComment } : {}),
     ...(prefs.autoNextStudent !== undefined ? { autoNextStudent: prefs.autoNextStudent } : {}),
+    ...(prefs.skipGradedInAutoLoop !== undefined
+      ? { skipGradedInAutoLoop: prefs.skipGradedInAutoLoop }
+      : {}),
     ...(prefs.autoLatePenaltyEnabled !== undefined
       ? { autoLatePenaltyEnabled: prefs.autoLatePenaltyEnabled }
       : {}),
@@ -532,6 +535,9 @@ function validatePreferences(
   if (raw.autoNextStudent !== undefined && typeof raw.autoNextStudent !== 'boolean') {
     return { ok: false, error: 'autoNextStudent ต้องเป็น boolean' };
   }
+  if (raw.skipGradedInAutoLoop !== undefined && typeof raw.skipGradedInAutoLoop !== 'boolean') {
+    return { ok: false, error: 'skipGradedInAutoLoop ต้องเป็น boolean' };
+  }
   if (raw.autoLatePenaltyEnabled !== undefined && typeof raw.autoLatePenaltyEnabled !== 'boolean') {
     return { ok: false, error: 'autoLatePenaltyEnabled ต้องเป็น boolean' };
   }
@@ -585,6 +591,9 @@ function validatePreferences(
       : {}),
     ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
     ...(raw.autoNextStudent !== undefined ? { autoNextStudent: raw.autoNextStudent } : {}),
+    ...(raw.skipGradedInAutoLoop !== undefined
+      ? { skipGradedInAutoLoop: raw.skipGradedInAutoLoop }
+      : {}),
     ...(raw.autoLatePenaltyEnabled !== undefined
       ? { autoLatePenaltyEnabled: raw.autoLatePenaltyEnabled }
       : {}),
@@ -910,5 +919,85 @@ export function deleteAssignmentCascade(
     assignments,
     comments,
     preferences: clonePreferences(data.preferences, subjectIds, assignmentMap),
+  };
+}
+
+/**
+ * Duplicates an assignment (maxScore, scoringBase, rubricContext) along with all
+ * its assignment-scoped comments and score rules under fresh IDs.
+ */
+export function duplicateAssignment(
+  data: GradingBankData,
+  assignmentId: string,
+): { bank: GradingBankData; created: Assignment } | null {
+  const source = data.assignments.find((a) => a.id === assignmentId);
+  if (!source) {
+    return null;
+  }
+
+  const subjects = data.subjects.map(cloneSubject);
+  const assignments = data.assignments.map((a) => cloneAssignment(a));
+  const comments = data.comments.map((c) => cloneComment(c));
+
+  const usedAssignmentIds = new Set(assignments.map((a) => a.id));
+  const nextAssignmentId = ensureUniqueId(`${source.id}-copy`, usedAssignmentIds);
+
+  const sameSubjectAssignments = assignments.filter((a) => a.subjectId === source.subjectId);
+  const existingNames = new Set(sameSubjectAssignments.map((a) => normalizeKey(a.name)));
+  const baseName = source.name.replace(/\s*\(สำเนา(?:\s+\d+)?\)\s*$/, '').trim() || source.name;
+  let copyName = `${baseName} (สำเนา)`;
+  let copyNum = 2;
+  while (existingNames.has(normalizeKey(copyName))) {
+    copyName = `${baseName} (สำเนา ${copyNum})`;
+    copyNum += 1;
+  }
+
+  const nextOrder =
+    sameSubjectAssignments.length > 0
+      ? Math.max(...sameSubjectAssignments.map((a) => a.order)) + 1
+      : 0;
+
+  const created: Assignment = {
+    id: nextAssignmentId,
+    subjectId: source.subjectId,
+    name: copyName,
+    ...(source.maxScore !== undefined ? { maxScore: source.maxScore } : {}),
+    ...(source.scoringBase !== undefined ? { scoringBase: source.scoringBase } : {}),
+    ...(source.rubricContext !== undefined ? { rubricContext: source.rubricContext } : {}),
+    order: nextOrder,
+  };
+  assignments.push(created);
+
+  const usedCommentIds = new Set(comments.map((c) => c.id));
+  const sourceComments = data.comments
+    .filter(
+      (c) =>
+        c.scope === 'assignment' &&
+        c.subjectId === source.subjectId &&
+        c.assignmentId === source.id,
+    )
+    .sort((a, b) => a.order - b.order);
+
+  for (const comment of sourceComments) {
+    const nextCommentId = ensureUniqueId(`${comment.id}-copy`, usedCommentIds);
+    usedCommentIds.add(nextCommentId);
+    comments.push({
+      ...cloneComment(comment, source.subjectId, nextAssignmentId),
+      id: nextCommentId,
+    });
+  }
+
+  const subjectIds = new Set(subjects.map((s) => s.id));
+  const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+
+  return {
+    bank: {
+      schemaVersion: SCHEMA_VERSION,
+      subjects,
+      assignments,
+      comments,
+      preferences: clonePreferences(data.preferences, subjectIds, assignmentMap),
+    },
+    created,
   };
 }
