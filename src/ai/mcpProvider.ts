@@ -112,6 +112,24 @@ export async function testMcpBridgeConnection(
   }
 }
 
+async function fetchBridge(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+  onAbort?: () => void,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, { ...init, signal });
+  } catch (err) {
+    if (isAbortError(err, signal)) {
+      onAbort?.();
+      throw createAbortError();
+    }
+    throw new Error(formatBridgeNetworkError(err));
+  }
+}
+
 export async function evaluateWithMcpBridge(args: {
   config: AiConfig;
   subject?: Subject;
@@ -135,9 +153,10 @@ export async function evaluateWithMcpBridge(args: {
   const pollIntervalMs = args.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  let postResponse: Response;
-  try {
-    postResponse = await fetchImpl(`${baseUrl}/submissions`, {
+  const postResponse = await fetchBridge(
+    fetchImpl,
+    `${baseUrl}/submissions`,
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -146,14 +165,9 @@ export async function evaluateWithMcpBridge(args: {
         activeComments: args.activeComments,
         attachments: args.attachments,
       }),
-      signal: args.signal,
-    });
-  } catch (err) {
-    if (isAbortError(err, args.signal)) {
-      throw createAbortError();
-    }
-    throw new Error(formatBridgeNetworkError(err));
-  }
+    },
+    args.signal,
+  );
 
   if (!postResponse.ok) {
     throw new Error(`Antigravity MCP Bridge ปฏิเสธคำขอ (HTTP ${postResponse.status})`);
@@ -192,16 +206,13 @@ export async function evaluateWithMcpBridge(args: {
         throw createAbortError();
       }
 
-      let pollResponse: Response;
-      try {
-        pollResponse = await fetchImpl(jobUrl, { method: 'GET', signal: args.signal });
-      } catch (err) {
-        if (isAbortError(err, args.signal)) {
-          cancelRemoteJob();
-          throw createAbortError();
-        }
-        throw new Error(formatBridgeNetworkError(err));
-      }
+      const pollResponse = await fetchBridge(
+        fetchImpl,
+        jobUrl,
+        { method: 'GET' },
+        args.signal,
+        cancelRemoteJob,
+      );
 
       if (pollResponse.status === 404) {
         throw new Error('งานนี้หมดอายุหรือถูกลบจาก Antigravity MCP Bridge แล้ว');

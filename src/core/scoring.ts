@@ -37,11 +37,7 @@ export function clampScore(value: number, maxScore: number): number {
 export function calculateHybridScore(input: ScoreCalculationInput): ScoreCalculationResult {
   const { maxScore, scoringBase, selectedComments, manualScoreOverride, extraDeduction } = input;
 
-  if (
-    manualScoreOverride !== null &&
-    !Number.isNaN(manualScoreOverride) &&
-    Number.isFinite(manualScoreOverride)
-  ) {
+  if (manualScoreOverride !== null && Number.isFinite(manualScoreOverride)) {
     return {
       score: clampScore(manualScoreOverride, maxScore),
       source: 'manual',
@@ -88,7 +84,7 @@ export function parseScoreInput(raw: string): number | null {
   }
 
   const parsed = Number(trimmed);
-  if (Number.isNaN(parsed) || !Number.isFinite(parsed)) {
+  if (!Number.isFinite(parsed)) {
     return null;
   }
 

@@ -1,11 +1,12 @@
-import type {
-  CaptureTabResult,
-  ClassroomStatus,
-  FetchClassroomFilesResult,
-  FillClassroomPayload,
-  FillResult,
-  RuntimeEvent,
-  RuntimeRequest,
+import {
+  createOfflineClassroomStatus,
+  type CaptureTabResult,
+  type ClassroomStatus,
+  type FetchClassroomFilesResult,
+  type FillClassroomPayload,
+  type FillResult,
+  type RuntimeEvent,
+  type RuntimeRequest,
 } from '../core/types';
 
 export interface ApplyOutcome {
@@ -34,21 +35,19 @@ const CAPTURE_FALLBACK_ERROR =
 
 const CLIPBOARD_COPIED_SUFFIX = ' (คัดลอกแล้ว Ctrl+V)';
 
-function defaultClassroomStatus(): ClassroomStatus {
-  return {
-    onClassroom: false,
-    canFillGrade: false,
-    canFillComment: false,
-    detectedMaxScore: null,
-    studentKey: null,
-  };
-}
-
 function sendRuntimeMessage(request: RuntimeRequest): Promise<unknown> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
     return Promise.reject(new Error('chrome.runtime.sendMessage is not available'));
   }
   return chrome.runtime.sendMessage(request);
+}
+
+async function safeSend(runtimeSender: RuntimeSender, request: RuntimeRequest): Promise<unknown> {
+  try {
+    return await runtimeSender(request);
+  } catch {
+    return undefined;
+  }
 }
 
 async function defaultClipboardWriter(text: string): Promise<void> {
@@ -59,29 +58,34 @@ async function defaultClipboardWriter(text: string): Promise<void> {
   throw new Error('Clipboard API is not available');
 }
 
-function extractSenderTab(
-  sender: unknown,
-): { active?: unknown; windowId?: unknown } | null {
-  if (!sender || typeof sender !== 'object') {
-    return null;
-  }
-  const tab = (sender as { tab?: unknown }).tab;
-  if (!tab || typeof tab !== 'object') {
-    return null;
-  }
-  return tab as { active?: unknown; windowId?: unknown };
+function extractSenderTab(sender: unknown): { active?: unknown; windowId?: unknown } | null {
+  const tab = (sender as { tab?: unknown } | null)?.tab;
+  return tab && typeof tab === 'object' ? (tab as { active?: unknown; windowId?: unknown }) : null;
 }
 
 function isClassroomStatusEvent(message: unknown): message is RuntimeEvent {
-  if (!message || typeof message !== 'object') {
-    return false;
-  }
-  const candidate = message as { type?: unknown; status?: unknown };
+  const candidate = message as { type?: unknown; status?: unknown } | null;
   return (
-    candidate.type === 'CLASSROOM_STATE_UPDATED' &&
+    candidate?.type === 'CLASSROOM_STATE_UPDATED' &&
     Boolean(candidate.status) &&
     typeof candidate.status === 'object'
   );
+}
+
+function formatAutoNextNotice(
+  base: string,
+  movedToNextStudent: boolean | undefined,
+  requestedAutoNext: boolean,
+  fallbackSuffix: string,
+  nextLabel = 'ไปคนถัดไป',
+): { notice: string; tone: 'success' } {
+  if (movedToNextStudent) {
+    return { tone: 'success', notice: `${base} • ${nextLabel}` };
+  }
+  if (requestedAutoNext && movedToNextStudent === false) {
+    return { tone: 'success', notice: `${base} (ไม่พบคนถัดไป)` };
+  }
+  return { tone: 'success', notice: `${base}${fallbackSuffix}` };
 }
 
 function buildOutcomeSummary(
@@ -107,17 +111,14 @@ function buildOutcomeSummary(
   }
 
   if (result.gradeSkipped && result.commentSkipped) {
-    if (result.movedToNextStudent) {
-      return {
-        tone: 'success',
-        notice: 'มีคะแนนแล้ว • ข้ามไปคนถัดไป',
-      };
-    }
-    if (requestedAutoNext && result.movedToNextStudent === false) {
-      return {
-        tone: 'success',
-        notice: 'มีคะแนนแล้ว (ไม่พบคนถัดไป)',
-      };
+    if (result.movedToNextStudent || (requestedAutoNext && result.movedToNextStudent === false)) {
+      return formatAutoNextNotice(
+        'มีคะแนนแล้ว',
+        result.movedToNextStudent,
+        requestedAutoNext,
+        '',
+        'ข้ามไปคนถัดไป',
+      );
     }
     return {
       tone: 'warning',
@@ -131,13 +132,12 @@ function buildOutcomeSummary(
     if (result.commentFilled && requestedAutoPost) {
       if (result.commentPosted) {
         const prefix = result.gradeFilled ? 'กรอก + โพสต์แล้ว' : 'โพสต์แล้ว';
-        if (result.movedToNextStudent) {
-          return { tone: 'success', notice: `${prefix} • ไปคนถัดไป` };
-        }
-        if (requestedAutoNext && result.movedToNextStudent === false) {
-          return { tone: 'success', notice: `${prefix} (ไม่พบคนถัดไป)` };
-        }
-        return { tone: 'success', notice: `${prefix} (อย่าลืมส่งคืน)` };
+        return formatAutoNextNotice(
+          prefix,
+          result.movedToNextStudent,
+          requestedAutoNext,
+          ' (อย่าลืมส่งคืน)',
+        );
       }
       return {
         tone: 'warning',
@@ -145,39 +145,21 @@ function buildOutcomeSummary(
       };
     }
     if (result.gradeFilled && result.commentFilled) {
-      if (requestedAutoNext) {
-        return {
-          tone: 'warning',
-          notice: 'กรอกแล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)',
-        };
-      }
-      return {
-        tone: 'success',
-        notice: 'กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)',
-      };
+      return requestedAutoNext
+        ? { tone: 'warning', notice: 'กรอกแล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)' }
+        : { tone: 'success', notice: 'กรอกคะแนน + คอมเมนต์แล้ว (อย่าลืมโพสต์/ส่งคืน)' };
     }
     if (result.gradeFilled) {
-      if (result.movedToNextStudent) {
-        return { tone: 'success', notice: 'กรอกคะแนนแล้ว • ไปคนถัดไป' };
-      }
-      if (requestedAutoNext && result.movedToNextStudent === false) {
-        return { tone: 'success', notice: 'กรอกคะแนนแล้ว (ไม่พบคนถัดไป)' };
-      }
-      return {
-        tone: 'success',
-        notice: 'กรอกคะแนนแล้ว (อย่าลืมส่งคืน)',
-      };
+      return formatAutoNextNotice(
+        'กรอกคะแนนแล้ว',
+        result.movedToNextStudent,
+        requestedAutoNext,
+        ' (อย่าลืมส่งคืน)',
+      );
     }
-    if (requestedAutoNext) {
-      return {
-        tone: 'warning',
-        notice: 'กรอกคอมเมนต์แล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)',
-      };
-    }
-    return {
-      tone: 'success',
-      notice: 'กรอกคอมเมนต์แล้ว (อย่าลืมโพสต์)',
-    };
+    return requestedAutoNext
+      ? { tone: 'warning', notice: 'กรอกคอมเมนต์แล้ว ยังไม่โพสต์ (ไม่ข้ามคนถัดไป)' }
+      : { tone: 'success', notice: 'กรอกคอมเมนต์แล้ว (อย่าลืมโพสต์)' };
   }
 
   if (result.gradeFilled && !result.commentFilled) {
@@ -224,29 +206,19 @@ function buildOutcomeSummary(
 export async function getClassroomStatus(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<ClassroomStatus> {
-  try {
-    const response = await runtimeSender({ type: 'GET_CLASSROOM_STATUS' });
-    if (response && typeof response === 'object') {
-      return response as ClassroomStatus;
-    }
-    return defaultClassroomStatus();
-  } catch {
-    return defaultClassroomStatus();
-  }
+  const response = await safeSend(runtimeSender, { type: 'GET_CLASSROOM_STATUS' });
+  return response && typeof response === 'object'
+    ? (response as ClassroomStatus)
+    : createOfflineClassroomStatus();
 }
 
 export async function captureActiveTabScreenshot(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<CaptureTabResult> {
-  try {
-    const response = await runtimeSender({ type: 'CAPTURE_ACTIVE_TAB' });
-    if (response && typeof response === 'object' && 'ok' in response) {
-      return response as CaptureTabResult;
-    }
-    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
-  } catch {
-    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
-  }
+  const response = await safeSend(runtimeSender, { type: 'CAPTURE_ACTIVE_TAB' });
+  return response && typeof response === 'object' && 'ok' in response
+    ? (response as CaptureTabResult)
+    : { ok: false, error: CAPTURE_FALLBACK_ERROR };
 }
 
 export function setAgentCursorState(
@@ -255,42 +227,31 @@ export function setAgentCursorState(
   scale?: number,
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): void {
-  void runtimeSender({
+  void safeSend(runtimeSender, {
     type: 'SET_AGENT_CURSOR',
     ...(active !== undefined ? { active } : {}),
     ...(label ? { label } : {}),
     ...(typeof scale === 'number' ? { scale } : {}),
-  }).catch(() => {});
+  });
 }
 
 export async function fetchClassroomFiles(
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<FetchClassroomFilesResult> {
-  try {
-    const response = await runtimeSender({ type: 'FETCH_CLASSROOM_FILES' });
-    if (response && typeof response === 'object' && 'ok' in response) {
-      return response as FetchClassroomFilesResult;
-    }
-    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
-  } catch {
-    return { ok: false, error: CAPTURE_FALLBACK_ERROR };
-  }
+  const response = await safeSend(runtimeSender, { type: 'FETCH_CLASSROOM_FILES' });
+  return response && typeof response === 'object' && 'ok' in response
+    ? (response as FetchClassroomFilesResult)
+    : { ok: false, error: CAPTURE_FALLBACK_ERROR };
 }
 
 export async function navigateClassroomUrl(
   url: string,
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<boolean> {
-  try {
-    const response = await runtimeSender({ type: 'NAVIGATE_CLASSROOM_URL', url });
-    return Boolean(
-      response &&
-        typeof response === 'object' &&
-        (response as { ok?: unknown }).ok === true,
-    );
-  } catch {
-    return false;
-  }
+  const response = await safeSend(runtimeSender, { type: 'NAVIGATE_CLASSROOM_URL', url });
+  return Boolean(
+    response && typeof response === 'object' && (response as { ok?: unknown }).ok === true,
+  );
 }
 
 function buildRuntimeErrorResult(payload: FillClassroomPayload): FillResult {
@@ -309,16 +270,11 @@ export async function applyToClassroomWithFallback(
   clipboardWriter: ClipboardWriter = defaultClipboardWriter,
   runtimeSender: RuntimeSender = sendRuntimeMessage,
 ): Promise<ApplyOutcome> {
-  let result: FillResult;
-  try {
-    const response = await runtimeSender({ type: 'FILL_CLASSROOM', payload });
-    result =
-      response && typeof response === 'object'
-        ? (response as FillResult)
-        : buildRuntimeErrorResult(payload);
-  } catch {
-    result = buildRuntimeErrorResult(payload);
-  }
+  const response = await safeSend(runtimeSender, { type: 'FILL_CLASSROOM', payload });
+  const result =
+    response && typeof response === 'object'
+      ? (response as FillResult)
+      : buildRuntimeErrorResult(payload);
 
   let copiedToClipboard = false;
   if (payload.commentText.trim().length > 0 && !result.commentFilled) {

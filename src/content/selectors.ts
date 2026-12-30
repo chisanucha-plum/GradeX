@@ -144,7 +144,7 @@ export function isElementVisible(el: Element): boolean {
   return isElementDisplayed(el);
 }
 
-export function readExistingGrade(gradeInput: HTMLInputElement | null): number | null {
+function readExistingGrade(gradeInput: HTMLInputElement | null): number | null {
   if (!gradeInput) return null;
   const raw = (gradeInput.value ?? '').trim();
   if (!raw) return null;
@@ -575,8 +575,12 @@ export function findPrivateCommentPostButton(
  * Finds the Private Comment input (`<textarea>`, `[contenteditable]`, `[role="textbox"]`, or `<input>`)
  * in Thai or English Google Classroom UI (classic and Material 3).
  */
-export function findPrivateCommentInput(doc: Document): HTMLTextAreaElement | HTMLElement | null {
-  const gradeInput = findGradeInput(doc);
+export function findPrivateCommentInput(
+  doc: Document,
+  precomputedGradeInput?: HTMLInputElement | null,
+): HTMLTextAreaElement | HTMLElement | null {
+  const gradeInput =
+    precomputedGradeInput === undefined ? findGradeInput(doc) : precomputedGradeInput;
   const rawCandidates = Array.from(
     doc.querySelectorAll(
       'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], input[type="text"], input:not([type])',
@@ -666,7 +670,7 @@ function extractVisibleControlText(el: Element): string {
     .trim();
 }
 
-export function detectStudentName(doc: Document): string {
+function detectStudentName(doc: Document): string {
   const selectors = [
     '[data-student-name]',
     '[data-student-id]',
@@ -716,7 +720,11 @@ function isClassroomUrl(href: string): URL | null {
   }
 }
 
-export function detectStudentKey(doc: Document, href: string): string | null {
+export function detectStudentKey(
+  doc: Document,
+  href: string,
+  precomputed?: { studentName?: string; hasGradingInputs?: boolean },
+): string | null {
   const url = isClassroomUrl(href);
   if (!url) {
     return null;
@@ -726,9 +734,11 @@ export function detectStudentKey(doc: Document, href: string): string | null {
   const subParam = url.searchParams.get('submissionId');
   const studentHash = /^#u=/i.test(url.hash) ? url.hash : '';
   const urlPart = `${url.pathname}${subParam ? `?submissionId=${subParam}` : ''}${studentHash}`;
-  const studentName = detectStudentName(doc);
+  const studentName = precomputed?.studentName ?? detectStudentName(doc);
   const hasSubmissionUrl = /\/(submissions|g\/tg|student)\b|submissionId=|#u=/i.test(urlPart);
-  const hasGradingInputs = findGradeInput(doc) !== null || findPrivateCommentInput(doc) !== null;
+  const hasGradingInputs =
+    precomputed?.hasGradingInputs ??
+    (findGradeInput(doc) !== null || findPrivateCommentInput(doc) !== null);
 
   if (!studentName && !hasSubmissionUrl && !hasGradingInputs) {
     return null;
@@ -946,10 +956,14 @@ export function inspectClassroomPage(doc: Document, href: string): ClassroomStat
   }
 
   const gradeInput = findGradeInput(doc);
-  const commentInput = findPrivateCommentInput(doc);
+  const commentInput = findPrivateCommentInput(doc, gradeInput);
   const { courseTitle, assignmentTitle } = detectClassroomContext(doc, href);
-  const studentKey = detectStudentKey(doc, href);
-  const studentName = detectStudentName(doc) || null;
+  const rawStudentName = detectStudentName(doc);
+  const studentKey = detectStudentKey(doc, href, {
+    studentName: rawStudentName,
+    hasGradingInputs: gradeInput !== null || commentInput !== null,
+  });
+  const studentName = rawStudentName || null;
 
   return {
     onClassroom: true,

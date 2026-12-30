@@ -165,16 +165,12 @@ export function HistoryDrawer({
 
   const handleCopyTsv = async () => {
     if (groupEntries.length === 0) return;
-    try {
-      const ok = await onCopyText(formatLogsAsTsv(groupEntries));
-      setNotice(
-        ok
-          ? { text: 'คัดลอกตารางแล้ว วางลง Sheets/Excel ได้เลย', tone: 'success' }
-          : { text: 'คัดลอกไม่สำเร็จ', tone: 'error' },
-      );
-    } catch {
-      setNotice({ text: 'คัดลอกไม่สำเร็จ', tone: 'error' });
-    }
+    const ok = await Promise.resolve(onCopyText(formatLogsAsTsv(groupEntries))).catch(() => false);
+    setNotice(
+      ok
+        ? { text: 'คัดลอกตารางแล้ว วางลง Sheets/Excel ได้เลย', tone: 'success' }
+        : { text: 'คัดลอกไม่สำเร็จ', tone: 'error' },
+    );
   };
 
   const handleExportCsv = () => {

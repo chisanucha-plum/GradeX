@@ -27,7 +27,12 @@ import {
   type ScoringBase,
   type Subject,
 } from '../../core/types';
-import { ChevronIcon, formatScorePill, triggerBrowserFileDownload } from './uiHelpers';
+import {
+  ChevronIcon,
+  createUniqueId,
+  formatScorePill,
+  triggerBrowserFileDownload,
+} from './uiHelpers';
 
 export type ManageSubView = 'bank' | 'ai' | 'general';
 type BankUpdater = GradingBankData | ((current: GradingBankData) => GradingBankData);
@@ -57,18 +62,6 @@ const SCOPE_LABELS: Record<CommentScope, string> = {
   subject: 'รายวิชา',
   assignment: 'ใบงาน',
 };
-
-let idCounter = 0;
-
-function createUniqueId(prefix: string, existingIds: Iterable<string>): string {
-  const used = new Set(existingIds);
-  let candidate = '';
-  do {
-    idCounter += 1;
-    candidate = `${prefix}-${Date.now().toString(36)}-${idCounter}`;
-  } while (used.has(candidate));
-  return candidate;
-}
 
 function parseNonNegativeNumber(raw: string): number | null {
   const trimmed = raw.trim();
@@ -107,7 +100,10 @@ function reorderInBucket<T extends { id: string; order: number }>(
   );
 }
 
-function isSameCommentBucket(a: CommentItem, b: CommentItem): boolean {
+function isSameCommentBucket(
+  a: Pick<CommentItem, 'scope' | 'subjectId' | 'assignmentId'>,
+  b: Pick<CommentItem, 'scope' | 'subjectId' | 'assignmentId'>,
+): boolean {
   if (a.scope !== b.scope) return false;
   if (a.scope === 'global') return true;
   if (a.scope === 'subject') return a.subjectId === b.subjectId;
@@ -136,10 +132,6 @@ function buildExportFilename(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `classroom-grading-bank-${year}-${month}-${day}.json`;
-}
-
-function triggerBrowserJsonDownload(filename: string, content: string): void {
-  triggerBrowserFileDownload(filename, content, 'application/json;charset=utf-8');
 }
 
 function areAiConfigsEqual(a: AiConfig, b: AiConfig): boolean {
@@ -556,12 +548,9 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
 
     void applyBankMutation(
       (curr) => {
-        const bucket = curr.comments.filter((c) => {
-          if (c.scope !== scope) return false;
-          if (scope === 'global') return true;
-          if (scope === 'subject') return c.subjectId === subjectId;
-          return c.subjectId === subjectId && c.assignmentId === assignmentId;
-        });
+        const bucket = curr.comments.filter((c) =>
+          isSameCommentBucket(c, { scope, subjectId, assignmentId }),
+        );
 
         const nextComment: CommentItem = {
           id: createUniqueId(
@@ -632,12 +621,13 @@ function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionProps) {
     void applyBankMutation(
       (curr) => {
         const targetBucket = scopeChanged
-          ? curr.comments.filter((c) => {
-              if (c.scope !== nextScope) return false;
-              if (nextScope === 'global') return true;
-              if (nextScope === 'subject') return c.subjectId === nextSubjectId;
-              return c.subjectId === nextSubjectId && c.assignmentId === nextAssignmentId;
-            })
+          ? curr.comments.filter((c) =>
+              isSameCommentBucket(c, {
+                scope: nextScope,
+                subjectId: nextSubjectId,
+                assignmentId: nextAssignmentId,
+              }),
+            )
           : [];
 
         return {
@@ -1955,7 +1945,11 @@ function GeneralBackupSection({
   const handleExportJson = () => {
     const filename = buildExportFilename();
     const content = serializeGradingBankExport(bank);
-    (onDownloadJson ?? triggerBrowserJsonDownload)(filename, content);
+    if (onDownloadJson) {
+      onDownloadJson(filename, content);
+    } else {
+      triggerBrowserFileDownload(filename, content, 'application/json;charset=utf-8');
+    }
     setBackupNotice({
       message: `ส่งออกไฟล์ ${filename} เรียบร้อยแล้ว (ไม่รวม API Key)`,
       tone: 'success',
@@ -1967,42 +1961,28 @@ function GeneralBackupSection({
     e.target.value = '';
     if (!file) return;
 
-    let rawText: string;
-    try {
-      rawText = await readFileAsText(file);
-    } catch (err) {
-      setBackupNotice({
-        message: err instanceof Error ? err.message : 'ไม่สามารถอ่านไฟล์ JSON ได้',
-        tone: 'error',
-      });
-      return;
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      setBackupNotice({
-        message: 'ไฟล์ JSON ไม่ถูกต้อง อ่านโครงสร้างไม่ได้',
-        tone: 'error',
-      });
-      return;
-    }
-
-    const validation = validateGradingBank(parsed);
-    if (!validation.ok) {
-      setBackupNotice({
-        message: validation.error,
-        tone: 'error',
-      });
-      return;
-    }
-
-    const importedData = validation.data;
     const mode = importMode;
     try {
+      const rawText = await readFileAsText(file);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        setBackupNotice({
+          message: 'ไฟล์ JSON ไม่ถูกต้อง อ่านโครงสร้างไม่ได้',
+          tone: 'error',
+        });
+        return;
+      }
+
+      const validation = validateGradingBank(parsed);
+      if (!validation.ok) {
+        setBackupNotice({ message: validation.error, tone: 'error' });
+        return;
+      }
+
       await onUpdateBank((curr) =>
-        mode === 'merge' ? mergeGradingBank(curr, importedData) : importedData,
+        mode === 'merge' ? mergeGradingBank(curr, validation.data) : validation.data,
       );
       setBackupNotice({
         message:
@@ -2013,7 +1993,7 @@ function GeneralBackupSection({
       });
     } catch (err) {
       setBackupNotice({
-        message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลที่นำเข้าได้',
+        message: err instanceof Error ? err.message : 'ไม่สามารถนำเข้าข้อมูลได้',
         tone: 'error',
       });
     }
@@ -2141,7 +2121,7 @@ function GeneralBackupSection({
             value={bank.preferences.latePenaltyPoints ?? 1}
             onChange={(e) => {
               const parsed = Number(e.target.value);
-              if (!Number.isNaN(parsed) && Number.isFinite(parsed) && parsed >= 0) {
+              if (Number.isFinite(parsed) && parsed >= 0) {
                 updatePreferences({ latePenaltyPoints: Math.round(parsed * 100) / 100 });
               }
             }}

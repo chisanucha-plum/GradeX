@@ -139,6 +139,7 @@ describe('mcp-bridge server (HTTP + MCP JSON-RPC)', () => {
       bridge,
     );
     expect(submitResp?.result?.isError).not.toBe(true);
+    expect(fs.existsSync(parsedMeta.imagePaths[0])).toBe(false);
 
     // 6. Side Panel poll receives the validated AiEvaluationResult
     const poll2 = await fetch(`${url}/submissions/${jobId}`);

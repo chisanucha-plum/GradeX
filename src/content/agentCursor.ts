@@ -338,6 +338,30 @@ export function createAgentCursor(doc: Document): AgentCursorController {
     }, AUTO_HIDE_MS);
   };
 
+  const positionReticle = (rect: DOMRect) => {
+    if (!reticle) return;
+    const pad = 3;
+    reticle.style.width = `${Math.round(rect.width + pad * 2)}px`;
+    reticle.style.height = `${Math.round(rect.height + pad * 2)}px`;
+    reticle.style.transform = `translate3d(${Math.round(rect.left - pad)}px, ${Math.round(rect.top - pad)}px, 0)`;
+    reticle.classList.add('active');
+  };
+
+  const pulseAt = (x: number, y: number) => {
+    if (!pointer || !ripple) return;
+    pointer.classList.add('clicking');
+    ripple.style.setProperty('--rx', `${x}px`);
+    ripple.style.setProperty('--ry', `${y}px`);
+    ripple.classList.remove('pulse');
+    void ripple.offsetWidth;
+    ripple.classList.add('pulse');
+    if (clickTimer !== null) clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => {
+      clickTimer = null;
+      pointer?.classList.remove('clicking');
+    }, CLICK_WAIT_MS);
+  };
+
   return {
     async moveTo(el, label, options = {}) {
       stopScanLoop();
@@ -356,13 +380,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
 
       tagText.textContent = label;
       layer.classList.add('visible');
-
-      const pad = 3;
-      reticle.style.width = `${Math.round(rect.width + pad * 2)}px`;
-      reticle.style.height = `${Math.round(rect.height + pad * 2)}px`;
-      reticle.style.transform = `translate3d(${Math.round(rect.left - pad)}px, ${Math.round(rect.top - pad)}px, 0)`;
-      reticle.classList.add('active');
-
+      positionReticle(rect);
       pointer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       scheduleAutoHide();
 
@@ -370,18 +388,8 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       const glideWait = options.settleMs ?? (reduced ? 30 : GLIDE_MS);
       await waitMs(glideWait);
 
-      if (options.click && pointer && ripple) {
-        pointer.classList.add('clicking');
-        ripple.style.setProperty('--rx', `${x}px`);
-        ripple.style.setProperty('--ry', `${y}px`);
-        ripple.classList.remove('pulse');
-        void ripple.offsetWidth;
-        ripple.classList.add('pulse');
-        if (clickTimer !== null) clearTimeout(clickTimer);
-        clickTimer = setTimeout(() => {
-          clickTimer = null;
-          pointer?.classList.remove('clicking');
-        }, CLICK_WAIT_MS);
+      if (options.click) {
+        pulseAt(x, y);
         await waitMs(reduced ? 20 : CLICK_WAIT_MS);
       }
     },
@@ -400,21 +408,6 @@ export function createAgentCursor(doc: Document): AgentCursorController {
       let tickCount = 0;
       let cardCursor = 0;
 
-      const pulseAt = (x: number, y: number) => {
-        if (!pointer || !ripple) return;
-        pointer.classList.add('clicking');
-        ripple.style.setProperty('--rx', `${x}px`);
-        ripple.style.setProperty('--ry', `${y}px`);
-        ripple.classList.remove('pulse');
-        void ripple.offsetWidth;
-        ripple.classList.add('pulse');
-        if (clickTimer !== null) clearTimeout(clickTimer);
-        clickTimer = setTimeout(() => {
-          clickTimer = null;
-          pointer?.classList.remove('clicking');
-        }, CLICK_WAIT_MS);
-      };
-
       const stepToWaypoint = () => {
         if (doc.defaultView && doc.hidden) return;
         tickCount += 1;
@@ -429,13 +422,7 @@ export function createAgentCursor(doc: Document): AgentCursorController {
             const cx = Math.round(rect.left + Math.min(rect.width * 0.5, 48));
             const cy = Math.round(rect.top + rect.height * 0.5);
             hasMoved = true;
-            reticle?.classList.add('active');
-            reticle?.style.setProperty('width', `${Math.round(rect.width + 6)}px`);
-            reticle?.style.setProperty('height', `${Math.round(rect.height + 6)}px`);
-            reticle?.style.setProperty(
-              'transform',
-              `translate3d(${Math.round(rect.left - 3)}px, ${Math.round(rect.top - 3)}px, 0)`,
-            );
+            positionReticle(rect);
             pointer?.style.setProperty('transform', `translate3d(${cx}px, ${cy}px, 0)`);
             pulseAt(cx, cy);
             options.onClickCard ? options.onClickCard(card) : card.click();

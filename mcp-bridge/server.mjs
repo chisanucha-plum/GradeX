@@ -119,20 +119,22 @@ export function createBridgeServer(options = {}) {
   /** @type {Array<Record<string, unknown>>} */
   const events = [];
 
-  function cleanupJobDir(job) {
-    if (job?.jobDir) {
+  function cleanupJobPayloads(job) {
+    if (!job) return;
+    if (job.jobDir) {
       removeDirSafe(job.jobDir);
       job.jobDir = null;
-      job.imagePaths = [];
     }
+    job.images = [];
+    job.imagePaths = [];
+    job.textAttachments = [];
   }
 
   function pruneOldJobs() {
     while (jobOrder.length > MAX_JOBS) {
       const oldestId = jobOrder.shift();
       if (!oldestId) break;
-      const oldJob = jobs.get(oldestId);
-      cleanupJobDir(oldJob);
+      cleanupJobPayloads(jobs.get(oldestId));
       jobs.delete(oldestId);
     }
   }
@@ -150,14 +152,19 @@ export function createBridgeServer(options = {}) {
     const imagePaths = [];
     const textAttachments = [];
 
+    const stageBinary = (rawName, index, mimeType, base64Data) => {
+      fs.mkdirSync(jobDir, { recursive: true });
+      const fileName = sanitizeFilename(rawName, index, mimeType);
+      const filePath = path.join(jobDir, fileName);
+      fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+      imagePaths.push(filePath);
+      return { fileName, filePath };
+    };
+
     attachments.forEach((att, index) => {
       if (!att || typeof att !== 'object') return;
       if (att.kind === 'image' && typeof att.base64Data === 'string' && att.base64Data) {
-        fs.mkdirSync(jobDir, { recursive: true });
-        const fileName = sanitizeFilename(att.name, index, att.mimeType);
-        const filePath = path.join(jobDir, fileName);
-        fs.writeFileSync(filePath, Buffer.from(att.base64Data, 'base64'));
-        imagePaths.push(filePath);
+        const { fileName, filePath } = stageBinary(att.name, index, att.mimeType, att.base64Data);
         images.push({
           name: String(att.name || fileName),
           mimeType: String(att.mimeType || 'image/png'),
@@ -171,11 +178,7 @@ export function createBridgeServer(options = {}) {
           textContent: att.textContent,
         });
       } else if (att.kind === 'document' && typeof att.base64Data === 'string' && att.base64Data) {
-        fs.mkdirSync(jobDir, { recursive: true });
-        const fileName = sanitizeFilename(att.name || 'document.pdf', index, 'application/pdf');
-        const filePath = path.join(jobDir, fileName);
-        fs.writeFileSync(filePath, Buffer.from(att.base64Data, 'base64'));
-        imagePaths.push(filePath);
+        stageBinary(att.name || 'document.pdf', index, 'application/pdf', att.base64Data);
       }
     });
 
@@ -269,6 +272,7 @@ export function createBridgeServer(options = {}) {
       ...(extraNote ? { suggestedExtraNote: extraNote } : {}),
     };
     job.status = 'done';
+    cleanupJobPayloads(job);
     return { ok: true, result: job.result };
   }
 
@@ -276,7 +280,7 @@ export function createBridgeServer(options = {}) {
     const job = jobs.get(jobId);
     if (!job) return false;
     job.status = 'cancelled';
-    cleanupJobDir(job);
+    cleanupJobPayloads(job);
     return true;
   }
 
@@ -409,7 +413,7 @@ export function createBridgeServer(options = {}) {
     },
     stop() {
       for (const job of jobs.values()) {
-        cleanupJobDir(job);
+        cleanupJobPayloads(job);
       }
       removeDirSafe(stagingRoot);
       return new Promise((resolve) => {

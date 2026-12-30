@@ -12,6 +12,7 @@ import {
 import { createStorageClient } from '../core/storageClient';
 import { createDefaultAiConfig, createSeedGradingBank } from '../core/storageSchema';
 import {
+  createOfflineClassroomStatus,
   DEFAULT_CURSOR_SCALE,
   type AiConfig,
   type AiConnectionTestResult,
@@ -36,6 +37,7 @@ import {
 } from './chromeBridge';
 import { GradeTab, type QuickAddCommentInput } from './components/GradeTab';
 import { ManageTab, type ManageSubView } from './components/ManageTab';
+import { createUniqueId } from './components/uiHelpers';
 
 type AppTab = 'grade' | 'manage';
 
@@ -57,14 +59,6 @@ interface AppProps {
   testConnection?: (config: AiConfig) => Promise<AiConnectionTestResult>;
   downloadJson?: (filename: string, content: string) => void;
 }
-
-const DEFAULT_CLASSROOM_STATUS: ClassroomStatus = {
-  onClassroom: false,
-  canFillGrade: false,
-  canFillComment: false,
-  detectedMaxScore: null,
-  studentKey: null,
-};
 
 async function writeClipboardText(text: string): Promise<boolean> {
   if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
@@ -89,18 +83,6 @@ const defaultBridge: AppBridge = {
   copyText: writeClipboardText,
 };
 
-let quickCommentCounter = 0;
-
-function createQuickCommentId(existingComments: CommentItem[]): string {
-  const existing = new Set(existingComments.map((c) => c.id));
-  let candidate = '';
-  do {
-    quickCommentCounter += 1;
-    candidate = `cmt-${Date.now().toString(36)}-${quickCommentCounter}`;
-  } while (existing.has(candidate));
-  return candidate;
-}
-
 export function App({
   storageClient: storageClientProp,
   bridge: bridgeProp,
@@ -122,7 +104,7 @@ export function App({
   const [aiConfig, setAiConfig] = useState<AiConfig>(() => createDefaultAiConfig());
   const [gradingLogs, setGradingLogs] = useState<GradingLogEntry[]>([]);
   const [classroomStatus, setClassroomStatus] = useState<ClassroomStatus>(
-    DEFAULT_CLASSROOM_STATUS,
+    () => createOfflineClassroomStatus(),
   );
   const [resetSignal, setResetSignal] = useState(0);
 
@@ -151,34 +133,31 @@ export function App({
   useEffect(() => {
     let mounted = true;
 
+    const applyLoadedData = (
+      nextBank: GradingBankData,
+      nextAi: AiConfig,
+      nextLogs: GradingLogEntry[],
+    ) => {
+      if (!mounted) return;
+      bankRef.current = nextBank;
+      autoResetRef.current = nextBank.preferences.autoResetOnStudentChange;
+      setBank(nextBank);
+      aiConfigRef.current = nextAi;
+      setAiConfig(nextAi);
+      gradingLogsRef.current = nextLogs;
+      setGradingLogs(nextLogs);
+    };
+
     const loadInitialData = async () => {
       try {
         const [loadedBank, loadedAi, loadedLogs] = await Promise.all([
           storage.loadGradingBank(),
           storage.loadAiConfig(),
-          typeof storage.loadGradingLogs === 'function'
-            ? storage.loadGradingLogs().catch(() => [])
-            : Promise.resolve([]),
+          storage.loadGradingLogs().catch(() => []),
         ]);
-        if (!mounted) return;
-        bankRef.current = loadedBank;
-        autoResetRef.current = loadedBank.preferences.autoResetOnStudentChange;
-        setBank(loadedBank);
-        aiConfigRef.current = loadedAi;
-        setAiConfig(loadedAi);
-        gradingLogsRef.current = loadedLogs;
-        setGradingLogs(loadedLogs);
+        applyLoadedData(loadedBank, loadedAi, loadedLogs);
       } catch {
-        if (!mounted) return;
-        const fallbackBank = createSeedGradingBank();
-        const fallbackAi = createDefaultAiConfig();
-        bankRef.current = fallbackBank;
-        autoResetRef.current = fallbackBank.preferences.autoResetOnStudentChange;
-        setBank(fallbackBank);
-        aiConfigRef.current = fallbackAi;
-        setAiConfig(fallbackAi);
-        gradingLogsRef.current = [];
-        setGradingLogs([]);
+        applyLoadedData(createSeedGradingBank(), createDefaultAiConfig(), []);
       }
     };
 
@@ -262,9 +241,7 @@ export function App({
   ): Promise<void> => {
     const run = logSaveChainRef.current.then(async () => {
       const nextLogs = transform(gradingLogsRef.current);
-      if (typeof storage.saveGradingLogs === 'function') {
-        await storage.saveGradingLogs(nextLogs);
-      }
+      await storage.saveGradingLogs(nextLogs);
       gradingLogsRef.current = nextLogs;
       setGradingLogs(nextLogs);
     });
@@ -454,7 +431,10 @@ export function App({
         sameBucket.length > 0 ? Math.max(...sameBucket.map((c) => c.order)) + 1 : 0;
 
       created = {
-        id: createQuickCommentId(current.comments),
+        id: createUniqueId(
+          'cmt',
+          current.comments.map((c) => c.id),
+        ),
         text: input.text,
         scope: input.scope,
         ...(subjectId !== undefined ? { subjectId } : {}),

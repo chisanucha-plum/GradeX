@@ -3,15 +3,16 @@ import {
   bytesToAttachment,
   dataUrlToImageAttachment,
 } from '../ai/fileReader';
-import type {
-  CaptureTabResult,
-  ClassroomFileRef,
-  ClassroomStatus,
-  EvaluationAttachment,
-  FetchClassroomFilesResult,
-  FillClassroomPayload,
-  FillResult,
-  RuntimeRequest,
+import {
+  createOfflineClassroomStatus,
+  type CaptureTabResult,
+  type ClassroomFileRef,
+  type ClassroomStatus,
+  type EvaluationAttachment,
+  type FetchClassroomFilesResult,
+  type FillClassroomPayload,
+  type FillResult,
+  type RuntimeRequest,
 } from '../core/types';
 
 const CAPTURE_UNSUPPORTED_ERROR =
@@ -99,25 +100,12 @@ function isClassroomUrl(url: string | undefined): boolean {
   }
 }
 
-function defaultOfflineStatus(): ClassroomStatus {
-  return {
-    onClassroom: false,
-    canFillGrade: false,
-    canFillComment: false,
-    detectedMaxScore: null,
-    studentKey: null,
-  };
-}
-
-function needsRefreshStatus(): ClassroomStatus {
-  return {
-    onClassroom: true,
-    canFillGrade: false,
-    canFillComment: false,
-    detectedMaxScore: null,
-    studentKey: null,
-    needsRefresh: true,
-  };
+function ignoreErrors(fn: () => unknown): void {
+  try {
+    Promise.resolve(fn()).catch(() => {});
+  } catch {
+    // Ignore synchronous runtime/API disconnect errors.
+  }
 }
 
 function buildFailedFillResult(
@@ -160,30 +148,27 @@ function resolveChromeApi(chromeApi?: ChromeLike): ChromeLike {
 }
 
 async function getActiveTab(chromeApi: ChromeLike): Promise<ChromeTabLike | undefined> {
-  const tabs = await chromeApi.tabs?.query({ active: true, currentWindow: true });
-  return tabs?.[0];
+  try {
+    const tabs = await chromeApi.tabs?.query({ active: true, currentWindow: true });
+    return tabs?.[0];
+  } catch {
+    return undefined;
+  }
 }
 
 async function handleGetClassroomStatus(chromeApi: ChromeLike): Promise<ClassroomStatus> {
-  let tab: ChromeTabLike | undefined;
-  try {
-    tab = await getActiveTab(chromeApi);
-  } catch {
-    return defaultOfflineStatus();
-  }
-
-  if (!tab || tab.id === undefined || !isClassroomUrl(tab.url)) {
-    return defaultOfflineStatus();
+  const tab = await getActiveTab(chromeApi);
+  if (tab?.id === undefined || !isClassroomUrl(tab.url)) {
+    return createOfflineClassroomStatus();
   }
 
   try {
     const response = await chromeApi.tabs?.sendMessage(tab.id, { type: 'PING_STATUS' });
-    if (response && typeof response === 'object') {
-      return response as ClassroomStatus;
-    }
-    return needsRefreshStatus();
+    return response && typeof response === 'object'
+      ? (response as ClassroomStatus)
+      : createOfflineClassroomStatus(true);
   } catch {
-    return needsRefreshStatus();
+    return createOfflineClassroomStatus(true);
   }
 }
 
@@ -221,14 +206,8 @@ async function handleFillClassroom(
   payload: FillClassroomPayload,
   chromeApi: ChromeLike,
 ): Promise<FillResult> {
-  let tab: ChromeTabLike | undefined;
-  try {
-    tab = await getActiveTab(chromeApi);
-  } catch {
-    return buildFailedFillResult(payload, { reason: 'not_on_classroom' });
-  }
-
-  if (!tab || tab.id === undefined || !isClassroomUrl(tab.url)) {
+  const tab = await getActiveTab(chromeApi);
+  if (tab?.id === undefined || !isClassroomUrl(tab.url)) {
     return buildFailedFillResult(payload, { reason: 'not_on_classroom' });
   }
 
@@ -240,16 +219,14 @@ async function handleFillClassroom(
     if (response && typeof response === 'object') {
       return response as FillResult;
     }
-    return buildFailedFillResult(payload, {
-      needsRefresh: true,
-      reason: 'needs_refresh',
-    });
   } catch {
-    return buildFailedFillResult(payload, {
-      needsRefresh: true,
-      reason: 'needs_refresh',
-    });
+    // Content script not ready yet; ask user to refresh Classroom once.
   }
+
+  return buildFailedFillResult(payload, {
+    needsRefresh: true,
+    reason: 'needs_refresh',
+  });
 }
 
 function parseContentDispositionFilename(header: string | null): string | undefined {
@@ -311,6 +288,22 @@ function ensureFilenameExtension(name: string, kind: ClassroomFileRef['kind'], m
   return base;
 }
 
+async function fetchLh3Image(
+  ref: ClassroomFileRef,
+  fetchImpl: typeof fetch,
+): Promise<{ response: Response; contentType: string } | null> {
+  try {
+    const response = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
+      method: 'GET',
+      credentials: 'include',
+    });
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    return response.ok && contentType.startsWith('image/') ? { response, contentType } : null;
+  } catch {
+    return null;
+  }
+}
+
 async function downloadClassroomFileRef(
   ref: ClassroomFileRef,
   index: number,
@@ -323,18 +316,10 @@ async function downloadClassroomFileRef(
   let contentType = '';
 
   if (preferDirectLh3) {
-    try {
-      const fastImg = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
-        method: 'GET',
-        credentials: 'include',
-      });
-      const fastType = (fastImg.headers.get('content-type') ?? '').toLowerCase();
-      if (fastImg.ok && fastType.startsWith('image/')) {
-        response = fastImg;
-        contentType = fastType;
-      }
-    } catch {
-      response = null;
+    const fast = await fetchLh3Image(ref, fetchImpl);
+    if (fast) {
+      response = fast.response;
+      contentType = fast.contentType;
     }
   }
 
@@ -352,28 +337,16 @@ async function downloadClassroomFileRef(
     const blockedOrHtml =
       !response || !response.ok || (contentType.includes('text/html') && !isHtmlExpected);
 
-    if (blockedOrHtml && ref.kind === 'drive' && !preferDirectLh3) {
-      try {
-        const retry = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
-          method: 'GET',
-          credentials: 'include',
-        });
-        const retryType = (retry.headers.get('content-type') ?? '').toLowerCase();
-        if (retry.ok && retryType.startsWith('image/')) {
-          response = retry;
-          contentType = retryType;
-        } else {
-          return null;
-        }
-      } catch {
-        return null;
-      }
-    } else if (blockedOrHtml) {
-      return null;
+    if (blockedOrHtml) {
+      const retry = ref.kind === 'drive' && !preferDirectLh3 ? await fetchLh3Image(ref, fetchImpl) : null;
+      if (!retry) return null;
+      response = retry.response;
+      contentType = retry.contentType;
     }
   }
 
-  let bytes = new Uint8Array(await response!.arrayBuffer());
+  if (!response) return null;
+  let bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength === 0) return null;
 
   if (
@@ -382,22 +355,14 @@ async function downloadClassroomFileRef(
     contentType.startsWith('image/') &&
     bytes.byteLength > ATTACHMENT_LIMITS.MAX_BINARY_BYTES
   ) {
-    try {
-      const smaller = await fetchImpl(buildLh3ImageUrl(ref, DEFAULT_LH3_WIDTH), {
-        method: 'GET',
-        credentials: 'include',
-      });
-      const smallerType = (smaller.headers.get('content-type') ?? '').toLowerCase();
-      if (smaller.ok && smallerType.startsWith('image/')) {
-        bytes = new Uint8Array(await smaller.arrayBuffer());
-        contentType = smallerType;
-      }
-    } catch {
-      // Keep original bytes and let bytesToAttachment enforce limit.
+    const smaller = await fetchLh3Image(ref, fetchImpl);
+    if (smaller) {
+      bytes = new Uint8Array(await smaller.response.arrayBuffer());
+      contentType = smaller.contentType;
     }
   }
 
-  const headerName = parseContentDispositionFilename(response!.headers.get('content-disposition'));
+  const headerName = parseContentDispositionFilename(response.headers.get('content-disposition'));
   const rawName = headerName ?? ref.name ?? `classroom-file-${index + 1}`;
   const name = ensureFilenameExtension(rawName, ref.kind, contentType);
 
@@ -417,7 +382,7 @@ async function handleFetchClassroomFiles(
   const fetchImpl = fetchFn ?? fetch;
   activeFileFetchByApi.set(chromeApi, (activeFileFetchByApi.get(chromeApi) ?? 0) + 1);
   try {
-    const tab = await getActiveTab(chromeApi).catch(() => undefined);
+    const tab = await getActiveTab(chromeApi);
 
     if (tab && tab.id !== undefined && isClassroomUrl(tab.url)) {
       try {
@@ -499,7 +464,7 @@ export async function handleRuntimeRequest(
     case 'FETCH_CLASSROOM_FILES':
       return handleFetchClassroomFiles(api, fetchFn);
     case 'SET_AGENT_CURSOR': {
-      const tab = await getActiveTab(api).catch(() => undefined);
+      const tab = await getActiveTab(api);
       if (tab?.id !== undefined && isClassroomUrl(tab.url)) {
         await api.tabs?.sendMessage(tab.id, request).catch(() => undefined);
       }
@@ -509,26 +474,25 @@ export async function handleRuntimeRequest(
       if (!isClassroomUrl(request.url) || !api.tabs?.update) {
         return { ok: false };
       }
-      const active = await getActiveTab(api).catch(() => undefined);
-      if (active?.id !== undefined && isClassroomUrl(active.url)) {
-        try {
-          await api.tabs.update(active.id, { url: request.url });
-          return { ok: true };
-        } catch {
-          return { ok: false };
-        }
+      const active = await getActiveTab(api);
+      const isActiveClassroom = active?.id !== undefined && isClassroomUrl(active.url);
+      const targetTab = isActiveClassroom
+        ? active
+        : ((await api.tabs?.query({ currentWindow: true }).catch(() => [])) ?? []).find(
+            (t) => t.id !== undefined && isClassroomUrl(t.url),
+          );
+      if (targetTab?.id === undefined) {
+        return { ok: false };
       }
-      const windowTabs = (await api.tabs?.query({ currentWindow: true }).catch(() => [])) ?? [];
-      const classroomTab = windowTabs.find((t) => t.id !== undefined && isClassroomUrl(t.url));
-      if (classroomTab?.id !== undefined) {
-        try {
-          await api.tabs.update(classroomTab.id, { url: request.url, active: true });
-          return { ok: true };
-        } catch {
-          return { ok: false };
-        }
+      try {
+        await api.tabs.update(
+          targetTab.id,
+          isActiveClassroom ? { url: request.url } : { url: request.url, active: true },
+        );
+        return { ok: true };
+      } catch {
+        return { ok: false };
       }
-      return { ok: false };
     }
     case 'FILL_CLASSROOM':
       return handleFillClassroom(request.payload, api);
@@ -545,33 +509,18 @@ export async function pushActiveTabStatus(chromeApi?: ChromeLike): Promise<void>
   const seq = (pushSeqByApi.get(api) ?? 0) + 1;
   pushSeqByApi.set(api, seq);
 
-  let status: ClassroomStatus;
-  try {
-    status = (await handleRuntimeRequest(
-      { type: 'GET_CLASSROOM_STATUS' },
-      api,
-    )) as ClassroomStatus;
-  } catch {
-    status = defaultOfflineStatus();
-  }
+  const status = await handleGetClassroomStatus(api);
 
   if (pushSeqByApi.get(api) !== seq || (activeFileFetchByApi.get(api) ?? 0) > 0) {
     return;
   }
 
-  try {
-    const maybePromise = api.runtime?.sendMessage?.({
+  ignoreErrors(() =>
+    api.runtime?.sendMessage?.({
       type: 'CLASSROOM_STATE_UPDATED',
       status,
-    });
-    if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
-      (maybePromise as Promise<unknown>).catch(() => {
-        // Side Panel may be closed ("Receiving end does not exist"); ignore harmlessly.
-      });
-    }
-  } catch {
-    // Ignore synchronous runtime disconnect errors when Side Panel is closed.
-  }
+    }),
+  );
 }
 
 /**
@@ -583,16 +532,7 @@ export function registerBackgroundListeners(chromeApi?: ChromeLike): void {
     return;
   }
 
-  try {
-    const maybePromise = api.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true });
-    if (maybePromise && typeof maybePromise.catch === 'function') {
-      maybePromise.catch(() => {
-        // Ignore environments where sidePanel behavior cannot be configured.
-      });
-    }
-  } catch {
-    // Ignore synchronous errors from sidePanel.setPanelBehavior.
-  }
+  ignoreErrors(() => api.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }));
 
   api.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     // Only extension pages (Side Panel) may invoke privileged background actions; ignore content-script senders.

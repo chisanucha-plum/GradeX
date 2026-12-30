@@ -76,6 +76,18 @@ export function CloseIcon() {
   );
 }
 
+let uniqueIdCounter = 0;
+
+export function createUniqueId(prefix: string, existingIds: Iterable<string>): string {
+  const used = new Set(existingIds);
+  let candidate = '';
+  do {
+    uniqueIdCounter += 1;
+    candidate = `${prefix}-${Date.now().toString(36)}-${uniqueIdCounter}`;
+  } while (used.has(candidate));
+  return candidate;
+}
+
 export function triggerBrowserFileDownload(
   filename: string,
   content: string,

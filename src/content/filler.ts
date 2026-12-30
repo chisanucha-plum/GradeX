@@ -1,6 +1,7 @@
 import type { FillClassroomPayload, FillResult } from '../core/types';
-import { getAgentCursor } from './agentCursor';
+import { getAgentCursor, type AgentCursorController } from './agentCursor';
 import {
+  activateAttachmentCard,
   detectMaxScore,
   findGradeInput,
   findNextStudentButton,
@@ -192,6 +193,20 @@ interface FillActionOptions {
   nextStudentDelayMs?: number;
 }
 
+async function clickNextStudentButton(
+  doc: Document,
+  cursor: AgentCursorController,
+  label: string,
+): Promise<boolean> {
+  const nextBtn = findNextStudentButton(doc);
+  if (!nextBtn || !isButtonEnabled(nextBtn)) {
+    return false;
+  }
+  await cursor.moveTo(nextBtn, label, { click: true });
+  activateAttachmentCard(nextBtn);
+  return true;
+}
+
 /**
  * Fills Grade and Private Comment fields, optionally posts the Private Comment,
  * and optionally advances to the next student (`>`).
@@ -205,31 +220,15 @@ export async function fillAndOptionallyPostClassroomFields(
   const cursor = getAgentCursor(doc);
 
   if (payload.skipOnly) {
-    const gradeInput = findGradeInput(doc);
-    const detectedMaxScore = detectMaxScore(doc, gradeInput);
-    const nextBtn = findNextStudentButton(doc);
-    if (nextBtn && isButtonEnabled(nextBtn)) {
-      await cursor.moveTo(nextBtn, 'ข้าม (ตรวจแล้ว)', { click: true });
-      const ViewMouseEvent = nextBtn.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
-      nextBtn.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      nextBtn.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
-      nextBtn.click();
-      return {
-        gradeFilled: false,
-        commentFilled: false,
-        gradeSkipped: true,
-        commentSkipped: true,
-        detectedMaxScore,
-        movedToNextStudent: true,
-      };
-    }
+    const detectedMaxScore = detectMaxScore(doc, findGradeInput(doc));
+    const movedToNextStudent = await clickNextStudentButton(doc, cursor, 'ข้าม (ตรวจแล้ว)');
     return {
       gradeFilled: false,
       commentFilled: false,
       gradeSkipped: true,
       commentSkipped: true,
       detectedMaxScore,
-      movedToNextStudent: false,
+      movedToNextStudent,
     };
   }
 
@@ -305,21 +304,9 @@ export async function fillAndOptionallyPostClassroomFields(
     }
   }
 
-  const nextBtn = findNextStudentButton(doc);
-  if (nextBtn && isButtonEnabled(nextBtn)) {
-    await cursor.moveTo(nextBtn, 'ไปคนถัดไป', { click: true });
-    const ViewMouseEvent = nextBtn.ownerDocument?.defaultView?.MouseEvent ?? MouseEvent;
-    nextBtn.dispatchEvent(new ViewMouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    nextBtn.dispatchEvent(new ViewMouseEvent('mouseup', { bubbles: true, cancelable: true }));
-    nextBtn.click();
-    return {
-      ...currentResult,
-      movedToNextStudent: true,
-    };
-  }
-
+  const movedToNextStudent = await clickNextStudentButton(doc, cursor, 'ไปคนถัดไป');
   return {
     ...currentResult,
-    movedToNextStudent: false,
+    movedToNextStudent,
   };
 }

@@ -78,6 +78,14 @@ interface ActionNotice {
   tone: ApplyOutcome['tone'];
 }
 
+function getScoreMeterTone(score: number | null, maxScore: number): string {
+  if (score === null) return 'neutral';
+  if (score <= 0) return 'zero';
+  if (maxScore > 0 && score >= maxScore) return 'full';
+  if (maxScore > 0 && score < maxScore / 2) return 'low';
+  return 'normal';
+}
+
 function getStatusPillInfo(status: ClassroomStatus): { label: string; tone: 'ready' | 'fallback' } {
   if (status.needsRefresh) {
     return { label: 'รีเฟรชหน้า Classroom', tone: 'fallback' };
@@ -369,7 +377,6 @@ export function GradeTab({
   };
 
   const stopAutoLoop = (notice?: ActionNotice, reason = 'manual') => {
-    console.warn('[GradeX] stopAutoLoop:', reason, notice?.notice ?? '', classroomStatusRef.current.studentKey);
     reportBridgeEvent(aiConfig, {
       reason,
       notice: notice?.notice,
@@ -540,6 +547,11 @@ export function GradeTab({
   const previewText = isPreviewCustom ? customPreviewText : formattedPreviewText;
   const displayedScore = scoreDraft ?? String(scoreResult.score);
   const displayedMaxScore = maxScoreDraft ?? String(effectiveMaxScore);
+  const scoreMeterTone = getScoreMeterTone(scoreResult.score, effectiveMaxScore);
+  const scoreMeterPercent =
+    scoreResult.score !== null && effectiveMaxScore > 0
+      ? Math.round(Math.max(0, Math.min(1, scoreResult.score / effectiveMaxScore)) * 100)
+      : 0;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filterBySearch = (items: CommentItem[]): CommentItem[] => {
@@ -671,20 +683,12 @@ export function GradeTab({
 
   const appendAttachmentsWithCap = (items: EvaluationAttachment[]) => {
     if (items.length === 0) return;
-    const available = Math.max(0, ATTACHMENT_LIMITS.MAX_COUNT - attachmentsRef.current.length);
-    const toAdd = items.slice(0, available);
+    const room = Math.max(0, ATTACHMENT_LIMITS.MAX_COUNT - attachmentsRef.current.length);
+    const toAdd = items.slice(0, room);
     if (toAdd.length > 0) {
-      attachmentsRef.current = [...attachmentsRef.current, ...toAdd];
-      setAttachments((prev) => {
-        if (prev.length >= ATTACHMENT_LIMITS.MAX_COUNT) {
-          attachmentsRef.current = prev;
-          return prev;
-        }
-        const room = Math.max(0, ATTACHMENT_LIMITS.MAX_COUNT - prev.length);
-        const next = [...prev, ...toAdd.slice(0, room)];
-        attachmentsRef.current = next;
-        return next;
-      });
+      const next = [...attachmentsRef.current, ...toAdd];
+      attachmentsRef.current = next;
+      setAttachments(next);
     }
     if (toAdd.length < items.length) {
       setAttachmentError(`แนบไฟล์ได้สูงสุด ${ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์ต่อครั้ง`);
@@ -822,13 +826,7 @@ export function GradeTab({
     const startedStudentKey = startedStatus.studentKey;
     const startedManualScoreOverride = autoAdvance ? null : manualScoreOverride;
 
-    const skipGradedEnabled = bank.preferences.skipGradedInAutoLoop ?? true;
-    if (
-      autoAdvance &&
-      skipGradedEnabled &&
-      startedStatus.existingGrade !== null &&
-      startedStatus.existingGrade !== undefined
-    ) {
+    const skipCurrentStudentInLoop = async (reasonText: string) => {
       if (startedStudentKey) {
         gradedKeysRef.current.add(startedStudentKey);
       }
@@ -850,8 +848,8 @@ export function GradeTab({
         const skipNotice =
           outcome.result.movedToNextStudent === true
             ? nameLabel
-              ? `ข้าม ${nameLabel} (มีคะแนน ${startedStatus.existingGrade} แล้ว)`
-              : outcome.notice
+              ? `ข้าม ${nameLabel} (${reasonText})`
+              : `ข้ามคนนี้ (${reasonText})`
             : outcome.result.movedToNextStudent === false
               ? 'ตรวจต่อเนื่องครบทุกคนแล้ว'
               : outcome.notice;
@@ -877,6 +875,24 @@ export function GradeTab({
           'skip-error',
         );
       }
+    };
+
+    const isStaleRun = (reason: string): boolean => {
+      if (epoch === requestEpochRef.current) return false;
+      if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
+        stopAutoLoop(undefined, reason);
+      }
+      return true;
+    };
+
+    const skipGradedEnabled = bank.preferences.skipGradedInAutoLoop ?? true;
+    if (
+      autoAdvance &&
+      skipGradedEnabled &&
+      startedStatus.existingGrade !== null &&
+      startedStatus.existingGrade !== undefined
+    ) {
+      await skipCurrentStudentInLoop(`มีคะแนน ${startedStatus.existingGrade} แล้ว`);
       return;
     }
 
@@ -892,32 +908,26 @@ export function GradeTab({
       setAiError(null);
       try {
         const fetched = await onFetchClassroomFiles();
-        if (epoch !== requestEpochRef.current) {
-          if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-            stopAutoLoop(undefined, 'epoch-stale-fetch');
-          }
-          return;
-        }
+        if (isStaleRun('epoch-stale-fetch')) return;
         setIsFetchingFiles(false);
         if (!fetched.ok || fetched.attachments.length === 0) {
           const msg = fetched.ok ? 'ไม่พบไฟล์งานบนหน้า Classroom' : fetched.error;
           setAttachmentError(msg);
-          if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' }, fetched.ok ? 'no-files' : 'fetch-error');
+          if (autoAdvance) {
+            await skipCurrentStudentInLoop(fetched.ok ? 'ไม่พบไฟล์งาน' : 'ดึงไฟล์ไม่ได้');
+          }
           return;
         }
         appendAttachmentsWithCap(fetched.attachments);
         evalAttachments = fetched.attachments.slice(0, ATTACHMENT_LIMITS.MAX_COUNT);
       } catch (err) {
-        if (epoch !== requestEpochRef.current) {
-          if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-            stopAutoLoop(undefined, 'epoch-stale-fetch-catch');
-          }
-          return;
-        }
+        if (isStaleRun('epoch-stale-fetch-catch')) return;
         setIsFetchingFiles(false);
         const msg = err instanceof Error ? err.message : 'ไม่สามารถดึงไฟล์จากหน้า Classroom ได้';
         setAttachmentError(msg);
-        if (autoAdvance) stopAutoLoop({ notice: msg, tone: 'error' }, 'fetch-exception');
+        if (autoAdvance) {
+          await skipCurrentStudentInLoop('ดึงไฟล์ไม่ได้');
+        }
         return;
       }
     }
@@ -937,12 +947,7 @@ export function GradeTab({
         signal: controller.signal,
       });
 
-      if (epoch !== requestEpochRef.current) {
-        if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-          stopAutoLoop(undefined, 'epoch-stale-eval');
-        }
-        return;
-      }
+      if (isStaleRun('epoch-stale-eval')) return;
 
       const validSuggestedIds = result.selectedCommentIds.filter((id) =>
         activeCommentsById.has(id),
@@ -1048,12 +1053,7 @@ export function GradeTab({
         );
       }
     } catch (err) {
-      if (epoch !== requestEpochRef.current) {
-        if (autoAdvance && autoLoopRef.current && runId === loopRunIdRef.current) {
-          stopAutoLoop(undefined, 'epoch-stale-eval-catch');
-        }
-        return;
-      }
+      if (isStaleRun('epoch-stale-eval-catch')) return;
       const msg = err instanceof Error ? err.message : 'ไม่สามารถประเมินงานด้วย AI ได้';
       setAiError(msg);
       setIsEvaluating(false);
@@ -1108,12 +1108,9 @@ export function GradeTab({
   const fillCommentEnabled = bank.preferences.fillCommentEnabled !== false;
 
   const formatDeductionLabels = (comments: CommentItem[]): string[] => {
-    const items = comments.map((c) => {
-      if (c.scoreMode === 'deduct') return `${c.text} (-${c.scoreValue})`;
-      if (c.scoreMode === 'add') return `${c.text} (+${c.scoreValue})`;
-      if (c.scoreMode === 'set') return `${c.text} (=${c.scoreValue})`;
-      return c.text;
-    });
+    const items = comments.map((c) =>
+      c.scoreMode === 'none' ? c.text : `${c.text} (${formatScorePill(c).label})`,
+    );
     if (isLatePenaltyApplied && latePenaltyPoints > 0) {
       items.push(`ส่งช้า (-${latePenaltyPoints})`);
     }
@@ -1230,16 +1227,12 @@ export function GradeTab({
   };
 
   const handleCopy = async () => {
-    try {
-      const copied = await onCopyText(previewText);
-      setActionNotice(
-        copied
-          ? { notice: 'คัดลอกข้อความลงคลิปบอร์ดแล้ว', tone: 'success' }
-          : { notice: 'ไม่สามารถคัดลอกข้อความลงคลิปบอร์ดได้', tone: 'error' },
-      );
-    } catch {
-      setActionNotice({ notice: 'ไม่สามารถคัดลอกข้อความลงคลิปบอร์ดได้', tone: 'error' });
-    }
+    const copied = await Promise.resolve(onCopyText(previewText)).catch(() => false);
+    setActionNotice(
+      copied
+        ? { notice: 'คัดลอกข้อความลงคลิปบอร์ดแล้ว', tone: 'success' }
+        : { notice: 'ไม่สามารถคัดลอกข้อความลงคลิปบอร์ดได้', tone: 'error' },
+    );
   };
 
   const handleToggleAiPanel = (next: boolean) => {
@@ -1555,62 +1548,43 @@ export function GradeTab({
       <footer className="dock-footer">
         <div className="score-bar">
           <div className="score-inputs">
-            {(() => {
-              const scoreVal = scoreResult.score;
-              const ratio =
-                scoreVal !== null && effectiveMaxScore > 0
-                  ? Math.max(0, Math.min(1, scoreVal / effectiveMaxScore))
-                  : 0;
-              const meterTone =
-                scoreVal === null
-                  ? 'neutral'
-                  : scoreVal <= 0
-                    ? 'zero'
-                    : effectiveMaxScore > 0 && scoreVal >= effectiveMaxScore
-                      ? 'full'
-                      : effectiveMaxScore > 0 && scoreVal < effectiveMaxScore / 2
-                        ? 'low'
-                        : 'normal';
-              return (
-                <div className={`score-field score-field--${meterTone}`}>
-                  <label htmlFor="grade-score-input" className="score-field-label">
-                    คะแนน
-                  </label>
-                  <input
-                    id="grade-score-input"
-                    type="number"
-                    min={0}
-                    step="any"
-                    inputMode="decimal"
-                    className="score-input"
-                    value={displayedScore}
-                    onChange={(e) => handleScoreChange(e.target.value)}
-                    onBlur={() => setScoreDraft(null)}
-                  />
-                  <span className="score-slash" aria-hidden="true">
-                    /
-                  </span>
-                  <input
-                    id="grade-max-score-input"
-                    aria-label="คะแนนเต็ม"
-                    type="number"
-                    min={0}
-                    step="any"
-                    inputMode="decimal"
-                    className="max-score-input"
-                    value={displayedMaxScore}
-                    onChange={(e) => handleMaxScoreChange(e.target.value)}
-                    onBlur={() => setMaxScoreDraft(null)}
-                  />
-                  <span className="score-meter-track" aria-hidden="true">
-                    <span
-                      className={`score-meter-fill score-meter-fill--${meterTone}`}
-                      style={{ width: `${Math.round(ratio * 100)}%` }}
-                    />
-                  </span>
-                </div>
-              );
-            })()}
+            <div className={`score-field score-field--${scoreMeterTone}`}>
+              <label htmlFor="grade-score-input" className="score-field-label">
+                คะแนน
+              </label>
+              <input
+                id="grade-score-input"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                className="score-input"
+                value={displayedScore}
+                onChange={(e) => handleScoreChange(e.target.value)}
+                onBlur={() => setScoreDraft(null)}
+              />
+              <span className="score-slash" aria-hidden="true">
+                /
+              </span>
+              <input
+                id="grade-max-score-input"
+                aria-label="คะแนนเต็ม"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                className="max-score-input"
+                value={displayedMaxScore}
+                onChange={(e) => handleMaxScoreChange(e.target.value)}
+                onBlur={() => setMaxScoreDraft(null)}
+              />
+              <span className="score-meter-track" aria-hidden="true">
+                <span
+                  className={`score-meter-fill score-meter-fill--${scoreMeterTone}`}
+                  style={{ width: `${scoreMeterPercent}%` }}
+                />
+              </span>
+            </div>
             {manualScoreOverride !== null ? (
               <button
                 type="button"

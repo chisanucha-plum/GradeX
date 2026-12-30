@@ -50,14 +50,9 @@ function emitRuntimeEvent(
   status: ClassroomStatus,
 ): void {
   try {
-    const maybePromise = sendMessage({ type: 'CLASSROOM_STATE_UPDATED', status });
-    if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
-      (maybePromise as Promise<unknown>).catch(() => {
-        // Side Panel may be closed ("Receiving end does not exist"); ignore harmlessly.
-      });
-    }
+    Promise.resolve(sendMessage({ type: 'CLASSROOM_STATE_UPDATED', status })).catch(() => {});
   } catch {
-    // Ignore synchronous runtime disconnect errors.
+    // Side Panel may be closed; ignore synchronous runtime disconnect errors.
   }
 }
 

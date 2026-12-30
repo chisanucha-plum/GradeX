@@ -130,6 +130,17 @@ export interface ClassroomStatus {
   needsRefresh?: boolean;
 }
 
+export function createOfflineClassroomStatus(needsRefresh = false): ClassroomStatus {
+  return {
+    onClassroom: needsRefresh,
+    canFillGrade: false,
+    canFillComment: false,
+    detectedMaxScore: null,
+    studentKey: null,
+    ...(needsRefresh ? { needsRefresh: true } : {}),
+  };
+}
+
 export type GradingLogSource = 'manual' | 'ai' | 'auto-loop';
 
 export interface GradingLogEntry {

@@ -494,6 +494,16 @@ function validateComment(
   };
 }
 
+const OPTIONAL_BOOLEAN_PREF_KEYS = [
+  'aiPanelExpanded',
+  'fillCommentEnabled',
+  'autoPostComment',
+  'autoNextStudent',
+  'skipGradedInAutoLoop',
+  'autoLatePenaltyEnabled',
+  'autoMatchContext',
+] as const;
+
 function validatePreferences(
   raw: unknown,
   subjectIds: Set<string>,
@@ -523,29 +533,13 @@ function validatePreferences(
   if (raw.lastSelectedAssignmentId !== undefined && typeof raw.lastSelectedAssignmentId !== 'string') {
     return { ok: false, error: 'lastSelectedAssignmentId ต้องเป็นข้อความ' };
   }
-  if (raw.aiPanelExpanded !== undefined && typeof raw.aiPanelExpanded !== 'boolean') {
-    return { ok: false, error: 'aiPanelExpanded ต้องเป็น boolean' };
-  }
-  if (raw.fillCommentEnabled !== undefined && typeof raw.fillCommentEnabled !== 'boolean') {
-    return { ok: false, error: 'fillCommentEnabled ต้องเป็น boolean' };
-  }
-  if (raw.autoPostComment !== undefined && typeof raw.autoPostComment !== 'boolean') {
-    return { ok: false, error: 'autoPostComment ต้องเป็น boolean' };
-  }
-  if (raw.autoNextStudent !== undefined && typeof raw.autoNextStudent !== 'boolean') {
-    return { ok: false, error: 'autoNextStudent ต้องเป็น boolean' };
-  }
-  if (raw.skipGradedInAutoLoop !== undefined && typeof raw.skipGradedInAutoLoop !== 'boolean') {
-    return { ok: false, error: 'skipGradedInAutoLoop ต้องเป็น boolean' };
-  }
-  if (raw.autoLatePenaltyEnabled !== undefined && typeof raw.autoLatePenaltyEnabled !== 'boolean') {
-    return { ok: false, error: 'autoLatePenaltyEnabled ต้องเป็น boolean' };
+  for (const key of OPTIONAL_BOOLEAN_PREF_KEYS) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'boolean') {
+      return { ok: false, error: `${key} ต้องเป็น boolean` };
+    }
   }
   if (raw.latePenaltyPoints !== undefined && !isNonNegativeNumber(raw.latePenaltyPoints)) {
     return { ok: false, error: 'คะแนนที่หักเมื่อส่งช้าต้องเป็นตัวเลขที่ไม่ติดลบ' };
-  }
-  if (raw.autoMatchContext !== undefined && typeof raw.autoMatchContext !== 'boolean') {
-    return { ok: false, error: 'autoMatchContext ต้องเป็น boolean' };
   }
   if (
     raw.cursorScale !== undefined &&
@@ -575,32 +569,10 @@ function validatePreferences(
     }
   }
 
-  const prefs: AppPreferences = {
-    separator: raw.separator as CommentSeparator,
-    commentFillMode: raw.commentFillMode as CommentFillMode,
-    autoResetOnStudentChange: raw.autoResetOnStudentChange,
-    autoDetectMaxScore: raw.autoDetectMaxScore,
+  const prefs = {
+    ...(raw as unknown as AppPreferences),
     quickScores: [...raw.quickScores],
-    ...(raw.lastSelectedSubjectId !== undefined ? { lastSelectedSubjectId: raw.lastSelectedSubjectId } : {}),
-    ...(raw.lastSelectedAssignmentId !== undefined
-      ? { lastSelectedAssignmentId: raw.lastSelectedAssignmentId }
-      : {}),
-    ...(raw.aiPanelExpanded !== undefined ? { aiPanelExpanded: raw.aiPanelExpanded } : {}),
-    ...(raw.fillCommentEnabled !== undefined
-      ? { fillCommentEnabled: raw.fillCommentEnabled }
-      : {}),
-    ...(raw.autoPostComment !== undefined ? { autoPostComment: raw.autoPostComment } : {}),
-    ...(raw.autoNextStudent !== undefined ? { autoNextStudent: raw.autoNextStudent } : {}),
-    ...(raw.skipGradedInAutoLoop !== undefined
-      ? { skipGradedInAutoLoop: raw.skipGradedInAutoLoop }
-      : {}),
-    ...(raw.autoLatePenaltyEnabled !== undefined
-      ? { autoLatePenaltyEnabled: raw.autoLatePenaltyEnabled }
-      : {}),
-    ...(raw.latePenaltyPoints !== undefined ? { latePenaltyPoints: raw.latePenaltyPoints } : {}),
-    ...(raw.autoMatchContext !== undefined ? { autoMatchContext: raw.autoMatchContext } : {}),
-    ...(validatedMappings !== undefined ? { contextMappings: validatedMappings } : {}),
-    ...(raw.cursorScale !== undefined ? { cursorScale: raw.cursorScale } : {}),
+    contextMappings: validatedMappings,
   };
 
   return {
