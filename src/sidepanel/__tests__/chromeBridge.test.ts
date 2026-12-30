@@ -5,7 +5,7 @@ import type {
   FillClassroomPayload,
   FillResult,
   RuntimeEvent,
-} from '../../core/types';
+} from '../../models';
 import {
   applyToClassroomWithFallback,
   captureActiveTabScreenshot,

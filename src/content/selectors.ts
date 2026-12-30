@@ -1,4 +1,4 @@
-import type { ClassroomFileKind, ClassroomFileRef, ClassroomStatus } from '../core/types';
+import type { ClassroomFileKind, ClassroomFileRef, ClassroomStatus } from '../models';
 import { getAgentCursor } from './agentCursor';
 
 const GRADE_LABEL_TERMS = ['คะแนน', 'เกรด', 'grade', 'points', 'score'];

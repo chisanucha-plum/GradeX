@@ -9,7 +9,7 @@ import {
   type EvaluationAttachment,
   type LocalApiFormat,
   type Subject,
-} from '../core/types';
+} from '../models';
 
 function buildLocalEndpoint(baseUrl: string, format: LocalApiFormat): string {
   const trimmed = (baseUrl.trim() || DEFAULT_LOCAL_BASE_URL).replace(/\/+$/, '');

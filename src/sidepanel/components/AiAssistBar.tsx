@@ -5,7 +5,7 @@ import {
   type AiConfig,
   type AiEvaluationResult,
   type EvaluationAttachment,
-} from '../../core/types';
+} from '../../models';
 import { ChevronIcon, CloseIcon } from './uiHelpers';
 
 interface AiAssistBarProps {

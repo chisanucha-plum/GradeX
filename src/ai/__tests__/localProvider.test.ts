@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AiConfig, CommentItem, EvaluationAttachment } from '../../core/types';
+import type { AiConfig, CommentItem, EvaluationAttachment } from '../../models';
 import { evaluateWithLocalAi, testLocalAiConnection } from '../localProvider';
 
 function makeConfig(overrides: Partial<AiConfig> = {}): AiConfig {

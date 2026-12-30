@@ -7,7 +7,7 @@ import {
   type CommentItem,
   type EvaluationAttachment,
   type Subject,
-} from '../core/types';
+} from '../models';
 
 const DEFAULT_POLL_INTERVAL_MS = 250;
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;

@@ -5,7 +5,7 @@ import {
   parseScoreInput,
   roundScore,
 } from '../scoring';
-import type { CommentItem } from '../types';
+import type { CommentItem } from '../../models';
 
 function makeComment(
   id: string,

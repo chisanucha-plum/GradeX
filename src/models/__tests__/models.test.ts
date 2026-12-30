@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AiProviderType,
+  AttachmentKind,
+  ClassroomFileKind,
+  CommentFillMode,
+  CommentScope,
+  CommentSeparator,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
+  GradingLogSource,
+  LocalApiFormat,
   SCHEMA_VERSION,
+  ScoreMode,
+  ScoringBase,
   type AiConfig,
   type AiConnectionTestResult,
   type AiEvaluationResult,
@@ -14,13 +24,23 @@ import {
   type GradingBankData,
   type RuntimeEvent,
   type RuntimeRequest,
-} from '../types';
+} from '..';
 
-describe('core types constants', () => {
-  it('pins schema version and default AI endpoints from spec', () => {
+describe('models constants and enums', () => {
+  it('pins schema version, default AI endpoints, and enum values', () => {
     expect(SCHEMA_VERSION).toBe(1);
     expect(DEFAULT_GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
     expect(DEFAULT_LOCAL_BASE_URL).toBe('http://localhost:11434');
+    expect(Object.values(ScoreMode)).toEqual(['deduct', 'add', 'set', 'none']);
+    expect(Object.values(ScoringBase)).toEqual(['max', 'zero']);
+    expect(Object.values(CommentScope)).toEqual(['global', 'subject', 'assignment']);
+    expect(Object.values(CommentSeparator)).toEqual(['newline', 'bullet', 'comma']);
+    expect(Object.values(CommentFillMode)).toEqual(['append', 'replace']);
+    expect(Object.values(AiProviderType)).toEqual(['gemini', 'local', 'mcp']);
+    expect(Object.values(LocalApiFormat)).toEqual(['openai', 'ollama']);
+    expect(Object.values(AttachmentKind)).toEqual(['image', 'text', 'document']);
+    expect(Object.values(GradingLogSource)).toEqual(['manual', 'ai', 'auto-loop']);
+    expect(Object.values(ClassroomFileKind)).toEqual(['drive', 'gdoc', 'gsheet', 'gslide']);
   });
 
   it('supports core domain, AI, Classroom DOM, and runtime protocol shapes', () => {
@@ -31,7 +51,7 @@ describe('core types constants', () => {
           id: 'sub-1',
           name: 'Python พื้นฐาน',
           defaultMaxScore: 10,
-          defaultScoringBase: 'max',
+          defaultScoringBase: ScoringBase.Max,
           order: 0,
         },
       ],
@@ -47,15 +67,15 @@ describe('core types constants', () => {
         {
           id: 'cmt-1',
           text: 'ส่งงานไม่ครบ',
-          scope: 'global',
-          scoreMode: 'deduct',
+          scope: CommentScope.Global,
+          scoreMode: ScoreMode.Deduct,
           scoreValue: 2,
           order: 0,
         },
       ],
       preferences: {
-        separator: 'bullet',
-        commentFillMode: 'append',
+        separator: CommentSeparator.Bullet,
+        commentFillMode: CommentFillMode.Append,
         autoResetOnStudentChange: true,
         autoDetectMaxScore: true,
         quickScores: [10, 8, 5, 0],
@@ -64,11 +84,11 @@ describe('core types constants', () => {
     };
 
     const aiConfig: AiConfig = {
-      provider: 'gemini',
+      provider: AiProviderType.Gemini,
       geminiApiKey: '',
       geminiModel: DEFAULT_GEMINI_MODEL,
       localBaseUrl: DEFAULT_LOCAL_BASE_URL,
-      localApiFormat: 'openai',
+      localApiFormat: LocalApiFormat.OpenAI,
       localModel: 'qwen2.5vl',
     };
 
@@ -84,7 +104,7 @@ describe('core types constants', () => {
     const fillPayload: FillClassroomPayload = {
       score: 8,
       commentText: 'ส่งงานไม่ครบ',
-      commentFillMode: 'append',
+      commentFillMode: CommentFillMode.Append,
     };
 
     const fillResult: FillResult = {
@@ -105,7 +125,7 @@ describe('core types constants', () => {
     const attachment: EvaluationAttachment = {
       id: 'att-1',
       name: 'main.py',
-      kind: 'text',
+      kind: AttachmentKind.Text,
       mimeType: 'text/x-python',
       sizeBytes: 42,
       textContent: 'print("hello")',

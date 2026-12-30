@@ -25,7 +25,7 @@ import {
   type GradingLogSource,
   type ScoreMode,
   type Subject,
-} from '../../core/types';
+} from '../../models';
 import type { ApplyOutcome } from '../chromeBridge';
 import { AiAssistBar, isAiConfigured } from './AiAssistBar';
 import { HistoryDrawer } from './HistoryDrawer';

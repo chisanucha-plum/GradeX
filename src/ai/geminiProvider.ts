@@ -9,7 +9,7 @@ import {
   type CommentItem,
   type EvaluationAttachment,
   type Subject,
-} from '../core/types';
+} from '../models';
 
 type GeminiInteractionParams =
   Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;

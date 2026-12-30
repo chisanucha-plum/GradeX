@@ -1,4 +1,4 @@
-import type { Assignment, ContextMapping, GradingBankData, Subject } from './types';
+import type { Assignment, ContextMapping, GradingBankData, Subject } from '../models';
 
 const MAX_CONTEXT_MAPPINGS = 100;
 

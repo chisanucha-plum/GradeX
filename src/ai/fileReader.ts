@@ -1,12 +1,10 @@
-import type { EvaluationAttachment } from '../core/types';
+import type { AttachmentKind, EvaluationAttachment } from '../models';
 
 export const ATTACHMENT_LIMITS = {
   MAX_COUNT: 10,
   MAX_BINARY_BYTES: 4 * 1024 * 1024,
   MAX_TEXT_BYTES: 200 * 1024,
 } as const;
-
-type AttachmentKind = EvaluationAttachment['kind'];
 
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 

@@ -7,7 +7,7 @@ import {
   type FillResult,
   type RuntimeEvent,
   type RuntimeRequest,
-} from '../core/types';
+} from '../models';
 
 export interface ApplyOutcome {
   result: FillResult;

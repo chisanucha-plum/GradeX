@@ -5,7 +5,7 @@ import type {
   FetchClassroomFilesResult,
   FillClassroomPayload,
   FillResult,
-} from '../../core/types';
+} from '../../models';
 import {
   handleRuntimeRequest,
   pushActiveTabStatus,

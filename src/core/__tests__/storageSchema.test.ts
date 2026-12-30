@@ -23,7 +23,7 @@ import {
   SCHEMA_VERSION,
   type AiConfig,
   type GradingBankData,
-} from '../types';
+} from '../../models';
 
 function createMemoryArea(initial: Record<string, unknown> = {}): KeyValueArea & {
   dump: () => Record<string, unknown>;

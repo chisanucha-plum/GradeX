@@ -6,7 +6,7 @@ import {
   type CommentItem,
   type EvaluationAttachment,
   type Subject,
-} from '../../core/types';
+} from '../../models';
 import {
   evaluateWithGemini,
   testGeminiConnection,

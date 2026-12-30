@@ -11,7 +11,7 @@ import type {
   ClassroomStatus,
   FillClassroomPayload,
   GradingBankData,
-} from '../../core/types';
+} from '../../models';
 import { App, type AppBridge } from '../App';
 import type { ApplyOutcome } from '../chromeBridge';
 

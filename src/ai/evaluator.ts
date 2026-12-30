@@ -6,7 +6,7 @@ import type {
   CommentItem,
   EvaluationAttachment,
   Subject,
-} from '../core/types';
+} from '../models';
 import { evaluateWithGemini, testGeminiConnection } from './geminiProvider';
 import { evaluateWithLocalAi, testLocalAiConnection } from './localProvider';
 import { evaluateWithMcpBridge, testMcpBridgeConnection } from './mcpProvider';

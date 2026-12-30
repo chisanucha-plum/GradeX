@@ -24,7 +24,7 @@ import {
   type FillClassroomPayload,
   type GradingBankData,
   type GradingLogEntry,
-} from '../core/types';
+} from '../models';
 import {
   applyToClassroomWithFallback,
   captureActiveTabScreenshot,

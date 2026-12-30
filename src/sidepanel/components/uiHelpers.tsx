@@ -1,4 +1,4 @@
-import type { CommentItem } from '../../core/types';
+import type { CommentItem } from '../../models';
 
 interface ScorePillMeta {
   label: string;

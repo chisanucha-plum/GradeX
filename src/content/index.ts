@@ -1,4 +1,4 @@
-import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../core/types';
+import type { ClassroomStatus, RuntimeEvent, RuntimeRequest } from '../models';
 import { getAgentCursor } from './agentCursor';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from './filler';
 import {

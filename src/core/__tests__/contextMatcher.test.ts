@@ -7,7 +7,7 @@ import {
   upsertContextMapping,
 } from '../contextMatcher';
 import { createSeedGradingBank } from '../storageSchema';
-import type { GradingBankData } from '../types';
+import type { GradingBankData } from '../../models';
 
 function makeMultiSubjectBank(): GradingBankData {
   const seed = createSeedGradingBank();

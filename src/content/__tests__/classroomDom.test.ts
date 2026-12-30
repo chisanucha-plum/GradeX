@@ -15,7 +15,7 @@ import {
 } from '../selectors';
 import { fillAndOptionallyPostClassroomFields, fillClassroomFields } from '../filler';
 import { initClassroomContentScript } from '../index';
-import type { RuntimeEvent, RuntimeRequest } from '../../core/types';
+import type { RuntimeEvent, RuntimeRequest } from '../../models';
 
 function createDoc(html: string): Document {
   const doc = document.implementation.createHTMLDocument('Classroom Test');

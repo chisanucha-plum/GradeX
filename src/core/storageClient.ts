@@ -4,13 +4,13 @@ import {
   createSeedGradingBank,
   validateGradingBank,
 } from './storageSchema';
-import type {
-  AiConfig,
+import {
   AiProviderType,
-  GradingBankData,
-  GradingLogEntry,
   LocalApiFormat,
-} from './types';
+  type AiConfig,
+  type GradingBankData,
+  type GradingLogEntry,
+} from '../models';
 
 export const STORAGE_KEYS = {
   GRADING_BANK: 'gradingBank',
@@ -24,8 +24,8 @@ export interface KeyValueArea {
   set(items: Record<string, unknown>): Promise<void>;
 }
 
-const AI_PROVIDERS = new Set<AiProviderType>(['gemini', 'local', 'mcp']);
-const LOCAL_API_FORMATS = new Set<LocalApiFormat>(['openai', 'ollama']);
+const AI_PROVIDERS = new Set<string>(Object.values(AiProviderType));
+const LOCAL_API_FORMATS = new Set<string>(Object.values(LocalApiFormat));
 
 function getDefaultChromeStorageArea(): KeyValueArea {
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {

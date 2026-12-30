@@ -1,8 +1,8 @@
-import type { GradingLogEntry, GradingLogSource } from './types';
+import { GradingLogSource, type GradingLogEntry } from '../models';
 
 export const MAX_LOG_ENTRIES = 1000;
 
-const VALID_SOURCES = new Set<GradingLogSource>(['manual', 'ai', 'auto-loop']);
+const VALID_SOURCES = new Set<string>(Object.values(GradingLogSource));
 const FORMULA_PREFIX_RE = /^[=+\-@]/;
 
 export interface CreateGradingLogInput {

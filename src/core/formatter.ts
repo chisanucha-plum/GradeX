@@ -4,7 +4,7 @@ import type {
   CommentItem,
   CommentSeparator,
   Subject,
-} from './types';
+} from '../models';
 
 interface EvaluationPromptInput {
   subject?: Subject;

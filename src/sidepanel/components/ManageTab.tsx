@@ -26,7 +26,7 @@ import {
   type ScoreMode,
   type ScoringBase,
   type Subject,
-} from '../../core/types';
+} from '../../models';
 import {
   ChevronIcon,
   createUniqueId,

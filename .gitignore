@@ -14,9 +14,17 @@ coverage/
 *.crx
 *.pem
 
-# Local agent / worktree scratch
+# Local agent / skill / worktree scratch
 .superpowers/
 .worktrees/
+.agents/
+.claude/
+.cursor/
+.gemini/
+docs/superpowers/
+
+# Local personal export/import data
+*-import.json
 
 # OS & editor files
 .DS_Store

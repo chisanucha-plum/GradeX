@@ -4,7 +4,7 @@ import {
   formatCommentText,
   parseAiEvaluationResponse,
 } from '../formatter';
-import type { Assignment, CommentItem, Subject } from '../types';
+import type { Assignment, CommentItem, Subject } from '../../models';
 
 function makeComment(
   id: string,

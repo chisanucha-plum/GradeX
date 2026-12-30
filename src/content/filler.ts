@@ -1,4 +1,4 @@
-import type { FillClassroomPayload, FillResult } from '../core/types';
+import type { FillClassroomPayload, FillResult } from '../models';
 import { getAgentCursor, type AgentCursorController } from './agentCursor';
 import {
   activateAttachmentCard,

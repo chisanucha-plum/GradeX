@@ -10,7 +10,7 @@ import type {
   CommentItem,
   FetchClassroomFilesResult,
   GradingBankData,
-} from '../../core/types';
+} from '../../models';
 import type { ApplyOutcome } from '../chromeBridge';
 import { GradeTab, type GradeTabProps, type QuickAddCommentInput } from '../components/GradeTab';
 

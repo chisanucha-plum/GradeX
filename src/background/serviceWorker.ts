@@ -4,6 +4,7 @@ import {
   dataUrlToImageAttachment,
 } from '../ai/fileReader';
 import {
+  ClassroomFileKind,
   createOfflineClassroomStatus,
   type CaptureTabResult,
   type ClassroomFileRef,
@@ -13,12 +14,12 @@ import {
   type FillClassroomPayload,
   type FillResult,
   type RuntimeRequest,
-} from '../core/types';
+} from '../models';
 
 const CAPTURE_UNSUPPORTED_ERROR =
   'แท็บนี้แคปอัตโนมัติไม่ได้ ให้กด Win+Shift+S แล้ววางด้วย Ctrl+V แทน';
 const SAFE_DRIVE_ID_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{15,80}$/;
-const SAFE_FILE_KINDS = new Set(['drive', 'gdoc', 'gsheet', 'gslide']);
+const SAFE_FILE_KINDS = new Set<string>(Object.values(ClassroomFileKind));
 const IMAGE_FILENAME_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 const DEFAULT_LH3_WIDTH = 1280;
 

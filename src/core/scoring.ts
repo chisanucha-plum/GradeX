@@ -1,4 +1,4 @@
-import type { CommentItem, ScoringBase } from './types';
+import type { CommentItem, ScoringBase } from '../models';
 
 interface ScoreCalculationInput {
   maxScore: number;

@@ -1,27 +1,27 @@
 import {
+  CommentFillMode,
+  CommentScope,
+  CommentSeparator,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
   DEFAULT_MCP_BRIDGE_URL,
   SCHEMA_VERSION,
+  ScoreMode,
+  ScoringBase,
   type AiConfig,
   type AppPreferences,
   type Assignment,
-  type CommentFillMode,
   type CommentItem,
-  type CommentScope,
-  type CommentSeparator,
   type ContextMapping,
   type GradingBankData,
-  type ScoreMode,
-  type ScoringBase,
   type Subject,
-} from './types';
+} from '../models';
 
-const SCORE_MODES = new Set<ScoreMode>(['deduct', 'add', 'set', 'none']);
-const SCORING_BASES = new Set<ScoringBase>(['max', 'zero']);
-const COMMENT_SCOPES = new Set<CommentScope>(['global', 'subject', 'assignment']);
-const COMMENT_SEPARATORS = new Set<CommentSeparator>(['newline', 'bullet', 'comma']);
-const COMMENT_FILL_MODES = new Set<CommentFillMode>(['append', 'replace']);
+const SCORE_MODES = new Set<string>(Object.values(ScoreMode));
+const SCORING_BASES = new Set<string>(Object.values(ScoringBase));
+const COMMENT_SCOPES = new Set<string>(Object.values(CommentScope));
+const COMMENT_SEPARATORS = new Set<string>(Object.values(CommentSeparator));
+const COMMENT_FILL_MODES = new Set<string>(Object.values(CommentFillMode));
 
 const SEED_SUBJECT_ID = 'subj-python-basics';
 const SEED_ASSIGNMENT_ID = 'assign-python-string-loop';

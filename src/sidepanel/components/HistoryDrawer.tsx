@@ -5,7 +5,7 @@ import {
   formatLogsAsTsv,
   summarizeGradingLogs,
 } from '../../core/gradingLog';
-import type { GradingLogEntry, GradingLogSource } from '../../core/types';
+import type { GradingLogEntry, GradingLogSource } from '../../models';
 import { CloseIcon, triggerBrowserFileDownload } from './uiHelpers';
 
 type HistoryFilter = 'all' | 'review' | 'deducted';

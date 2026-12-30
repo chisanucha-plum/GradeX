@@ -4,7 +4,7 @@ import {
   type AiConfig,
   type CommentItem,
   type EvaluationAttachment,
-} from '../../core/types';
+} from '../../models';
 import { evaluateSubmission, testAiConnection } from '../evaluator';
 import { evaluateWithMcpBridge, testMcpBridgeConnection } from '../mcpProvider';
 
