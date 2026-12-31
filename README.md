@@ -1,60 +1,83 @@
-# GradeX
+<p align="center">
+  <img src="public/icons/logo.svg" alt="GradeX logo" width="56" height="56" />
+</p>
 
-A local Chrome Side Panel extension for grading Google Classroom submissions without using the Google Classroom API. Pick reusable comments, calculate scores, and fill the Grade and Private Comment boxes directly in the browser.
+<h1 align="center">GradeX</h1>
 
-## What it does
+<p align="center">
+  Local Chrome Side Panel assistant for grading Google Classroom submissions.<br />
+  No Google Classroom API. Never clicks Return.
+</p>
 
-- Groups reusable comments into three levels (assignment, subject, and global) so you can use the same bank structure across different courses.
-- Calculates scores from comment deductions (`-x`), additions (`+x`), fixed overrides (`=x`), quick-score buttons, or manual edits.
-- Fills Google Classroom's Grade and Private Comment boxes in Thai or English UIs, and copies the comment to your clipboard if the comment box is missing.
-- Optional auto-post clicks the Private Comment Post button after filling. It never clicks Return.
-- Detects `Done late` (and Thai equivalents such as `ส่งช้า` and `เสร็จสิ้นล่าช้า`) on the grading header and subtracts a configurable late penalty from the score without adding text to the comment. You can exempt a student in one click.
-- Optional AI review checks a tab screenshot, pasted image, code file, or PDF against your active comment list using either your own Gemini API key or a local server (Ollama or LM Studio). Suggested comments are only checked in the panel for you to review first.
-- Stores data locally in `chrome.storage.local` with JSON export and import. Export files exclude AI API keys.
+<p align="center">
+  <strong>English</strong> · <a href="README.th.md">ภาษาไทย</a>
+</p>
 
-## Install in Chrome
+---
 
-Requirements: Node.js 20+ and Google Chrome.
+## Features
+
+- **3-Tier Comment Bank & Hybrid Scoring:** Group reusable comments by assignment, subject, or global scope; combine deductions (`-x`), bonuses (`+x`), fixed overrides (`=x`), quick-score chips, and manual edits. Duplicate assignments with rubrics and comments in one click.
+- **Direct Classroom DOM Fill:** Fills Grade and Private Comment fields in Thai and English Classroom UIs with automatic clipboard fallback. Supports optional auto-post, auto-advance to next student, auto-skip for already-graded students, and automatic room/assignment matching.
+- **Late Submission Penalty:** Detects `Done late` (and Thai equivalents), deducts configurable points without polluting the comment text, and provides a one-click exempt toggle.
+- **Optional AI Evaluation:** Fetches student Drive attachments or captures the active tab, evaluates against your rubric and active comments, and checks matching items for review before applying. Supports images, source code, Jupyter notebooks (`.ipynb` / Google Colab), Google Docs/Sheets/Slides, and PDFs.
+- **Grading History & Export:** Tracks graded students per room/assignment, flags low or failed fills for review, jumps back to a student's submission, and exports as TSV (Google Sheets/Excel) or CSV.
+- **Local-First Storage:** Everything lives in `chrome.storage.local` with isolated keys for the comment bank, AI settings, and logs. JSON exports exclude API keys and bridge URLs.
+
+## Quick Start
+
+Requires **Node.js 20+** and **Google Chrome**.
 
 ```bash
-git clone https://github.com/chisanucha-plum/classegrade-extension.git
-cd classegrade-extension
+git clone https://github.com/chisanucha-plum/GradeX.git
+cd GradeX
 npm install
 npm run build
 ```
 
-Load the built extension from disk:
+Load the extension in Chrome:
 
-1. Open `chrome://extensions` in Google Chrome.
-2. Turn on Developer mode in the top-right corner.
-3. Click Load unpacked and select the `dist` folder inside this repository.
-4. Pin the extension icon in Chrome's toolbar, open a Google Classroom grading page, and click the icon to open the Side Panel.
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select the `dist/` folder.
+3. Pin **GradeX**, open a Google Classroom grading page, and click the toolbar icon to open the Side Panel.
+4. Refresh any Classroom tab that was already open before installing or reloading.
 
-If a Google Classroom tab was already open before you installed or reloaded the extension, refresh that tab once.
+## AI Providers (Optional)
 
-## Usage guide
+Configure in **Manage & Settings (`จัดการ & ตั้งค่า`) -> AI Settings (`ตั้งค่า AI`)**:
 
-1. Pick a subject and optional assignment at the top of the Grade tab. A sample Python comment bank is loaded on first run so you can test right away.
-2. Check any comments that apply to the student's submission, or use `+ เพิ่มด่วน` to save and select a new comment while grading.
-3. Review the score and editable comment preview in the bottom dock. If Classroom shows `Done late`, an amber bar deducts the late penalty automatically and gives you a one-click exempt button.
-4. Click `กรอกลง Classroom` to fill the Grade and Private Comment boxes. Turn on the auto-post checkbox above the button if you want it to click Post for the comment right away. You always click Return yourself.
-5. Move to the next student in Classroom. When auto-reset is enabled in settings, the panel clears the previous selection for the next submission.
+| Provider | Default Endpoint / Model | Supported Files | Notes |
+| --- | --- | --- | --- |
+| **Gemini API** | `gemini-3.5-flash-lite` | Images, code, `.ipynb`, PDF | Uses `store: false` and structured JSON output; bring your own API key. |
+| **Local AI** | `http://localhost:11434` (Ollama / OpenAI-compatible) | Images, code, `.ipynb` | Set `OLLAMA_ORIGINS=*` on Windows and restart Ollama to allow extension requests. Use tab capture for PDFs. |
+| **Antigravity MCP** | `http://127.0.0.1:18765` (`mcp-bridge/server.mjs`) | Images, code, `.ipynb`, PDF | Runs via local stdio+HTTP MCP bridge (`node mcp-bridge/server.mjs`); no API key needed. |
 
-Use the Manage & Settings tab (`จัดการ & ตั้งค่า`) to edit subjects, assignments, comment banks, late penalty points, quick-score buttons, and JSON backups.
+## Project Structure
 
-## AI grading setup (optional)
+```text
+src/
+  models/       Domain interfaces, constants, and enums
+  core/         Scoring engine, prompt/comment formatter, schema validation, storage, logs
+  ai/           File reader (.ipynb/code/image/PDF) and Gemini, Local, MCP providers
+  content/      Classroom DOM selectors, field filler, and visual agent cursor overlay
+  background/   MV3 service worker (tab status, Drive file fetch, screenshot capture)
+  sidepanel/
+    pages/      Top-level tab views (GradeTab, ManageTab)
+    components/ Reusable UI sections (AiAssistBar, HistoryDrawer, BankManager, AiSettings, GeneralBackup)
+mcp-bridge/     Localhost MCP bridge server (stdio JSON-RPC + loopback HTTP)
+```
 
-Open the Manage & Settings tab and select AI Settings (`ตั้งค่า AI`).
+## Privacy & Safety
 
-For Gemini API, enter your API key and keep the default model (`gemini-4-hydrogen`) or pick another supported model, then click Test Connection. Requests send `store: false` and support images, code files, and PDFs.
-
-For Local AI (Ollama or LM Studio), set the base URL (default `http://localhost:11434`), choose OpenAI-compatible (`/v1/chat/completions`) or Ollama (`/api/chat`), and enter a vision-capable model such as `qwen2.5vl` or `gemma3`. On Windows, Ollama requires `OLLAMA_ORIGINS=*` in your environment variables so Chrome extensions can reach localhost. Local vision servers do not accept raw PDF files directly; open the PDF in Classroom and use the tab screenshot button instead.
+- **Zero Google Classroom API calls:** Reads the open tab DOM and fetches student attachments using your existing Chrome session.
+- **Never clicks Return (`ส่งคืน`):** Filling and optional comment posting stop strictly before returning work; teachers always confirm Return manually.
+- **Strict key isolation:** API keys stay in `chrome.storage.local` under a dedicated key and are never written to exported JSON backups.
 
 ## Development
 
 ```bash
 npm test          # Run Vitest unit, DOM fixture, and React component tests
-npm run typecheck # Run TypeScript type checks
-npm run build     # Typecheck and build dist/ (Side Panel, Service Worker, IIFE content script)
-npm run dev       # Preview sidepanel.html locally in a browser
+npm run typecheck # Run TypeScript strict type checks
+npm run build     # Typecheck and build dist/ (sidepanel, background, IIFE content script)
+npm run dev       # Preview sidepanel.html locally
 ```

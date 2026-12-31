@@ -27,9 +27,9 @@ import {
   type Subject,
 } from '../../models';
 import type { ApplyOutcome } from '../chromeBridge';
-import { AiAssistBar, isAiConfigured } from './AiAssistBar';
-import { HistoryDrawer } from './HistoryDrawer';
-import { ChevronIcon, formatScorePill } from './uiHelpers';
+import { AiAssistBar, isAiConfigured } from '../components/AiAssistBar';
+import { HistoryDrawer } from '../components/HistoryDrawer';
+import { ChevronIcon, formatScorePill } from '../components/uiHelpers';
 
 export interface QuickAddCommentInput {
   text: string;

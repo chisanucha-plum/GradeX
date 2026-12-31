@@ -12,7 +12,7 @@ import type {
   GradingBankData,
 } from '../../models';
 import type { ApplyOutcome } from '../chromeBridge';
-import { GradeTab, type GradeTabProps, type QuickAddCommentInput } from '../components/GradeTab';
+import { GradeTab, type GradeTabProps, type QuickAddCommentInput } from '../pages/GradeTab';
 
 function makeReadyClassroomStatus(overrides: Partial<ClassroomStatus> = {}): ClassroomStatus {
   return {

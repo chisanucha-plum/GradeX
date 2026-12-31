@@ -35,9 +35,9 @@ import {
   subscribeClassroomUpdates,
   type ApplyOutcome,
 } from './chromeBridge';
-import { GradeTab, type QuickAddCommentInput } from './components/GradeTab';
-import { ManageTab, type ManageSubView } from './components/ManageTab';
 import { createUniqueId } from './components/uiHelpers';
+import { GradeTab, type QuickAddCommentInput } from './pages/GradeTab';
+import { ManageTab, type ManageSubView } from './pages/ManageTab';
 
 type AppTab = 'grade' | 'manage';
 
