@@ -1,5 +1,4 @@
 import type {
-  CommentFillMode,
   CommentScope,
   CommentSeparator,
   GradingLogSource,
@@ -50,9 +49,6 @@ export interface ContextMapping {
 
 export interface AppPreferences {
   separator: CommentSeparator;
-  commentFillMode: CommentFillMode;
-  autoResetOnStudentChange: boolean;
-  autoDetectMaxScore: boolean;
   quickScores: number[];
   lastSelectedSubjectId?: string;
   lastSelectedAssignmentId?: string;
@@ -63,7 +59,6 @@ export interface AppPreferences {
   skipGradedInAutoLoop?: boolean;
   autoLatePenaltyEnabled?: boolean;
   latePenaltyPoints?: number;
-  autoMatchContext?: boolean;
   contextMappings?: Record<string, ContextMapping>;
   cursorScale?: number;
 }

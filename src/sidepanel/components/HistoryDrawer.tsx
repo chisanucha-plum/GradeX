@@ -168,7 +168,7 @@ export function HistoryDrawer({
     const ok = await Promise.resolve(onCopyText(formatLogsAsTsv(groupEntries))).catch(() => false);
     setNotice(
       ok
-        ? { text: 'คัดลอกตารางแล้ว วางลง Sheets/Excel ได้เลย', tone: 'success' }
+        ? { text: 'คัดลอกแล้ว วางลง Sheets/Excel ได้เลย', tone: 'success' }
         : { text: 'คัดลอกไม่สำเร็จ', tone: 'error' },
     );
   };
@@ -282,7 +282,7 @@ export function HistoryDrawer({
         {filteredEntries.length === 0 ? (
           <p className="empty-hint">
             {entries.length === 0
-              ? 'ยังไม่มีประวัติการตรวจ กด Done หรือให้ AI ตรวจเพื่อเริ่มบันทึก'
+              ? 'ยังไม่มีประวัติการตรวจ'
               : 'ไม่พบรายการที่ตรงกับตัวกรอง'}
           </p>
         ) : (

@@ -48,7 +48,7 @@ export function ManageTab({
           [
             { value: 'bank', label: 'ชุดคอมเมนต์' },
             { value: 'ai', label: 'ตั้งค่า AI' },
-            { value: 'general', label: 'ทั่วไป & สำรองข้อมูล' },
+            { value: 'general', label: 'ทั่วไป' },
           ] as const
         ).map((item) => (
           <button

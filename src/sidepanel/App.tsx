@@ -117,9 +117,6 @@ export function App({
   const gradingLogsRef = useRef<GradingLogEntry[]>(gradingLogs);
   gradingLogsRef.current = gradingLogs;
 
-  const autoResetRef = useRef<boolean>(true);
-  autoResetRef.current = bank?.preferences.autoResetOnStudentChange ?? true;
-
   const classroomStatusRef = useRef<ClassroomStatus>(classroomStatus);
   classroomStatusRef.current = classroomStatus;
 
@@ -140,7 +137,6 @@ export function App({
     ) => {
       if (!mounted) return;
       bankRef.current = nextBank;
-      autoResetRef.current = nextBank.preferences.autoResetOnStudentChange;
       setBank(nextBank);
       aiConfigRef.current = nextAi;
       setAiConfig(nextAi);
@@ -171,8 +167,7 @@ export function App({
       if (nextStatus.studentKey !== null) {
         if (
           prevStudentKeyRef.current !== null &&
-          prevStudentKeyRef.current !== nextStatus.studentKey &&
-          autoResetRef.current
+          prevStudentKeyRef.current !== nextStatus.studentKey
         ) {
           setResetSignal((prev) => prev + 1);
         }
@@ -205,7 +200,6 @@ export function App({
       const nextBank = transform(current);
       await storage.saveGradingBank(nextBank);
       bankRef.current = nextBank;
-      autoResetRef.current = nextBank.preferences.autoResetOnStudentChange;
       setBank(nextBank);
       return nextBank;
     });
@@ -264,7 +258,6 @@ export function App({
     bridge.navigateClassroomUrl ? bridge.navigateClassroomUrl(url) : Promise.resolve(false);
 
   const hasBankLoaded = bank !== null;
-  const autoMatchEnabled = bank?.preferences.autoMatchContext ?? true;
   const cursorScale = bank?.preferences.cursorScale ?? DEFAULT_CURSOR_SCALE;
 
   useEffect(() => {
@@ -273,7 +266,7 @@ export function App({
   }, [hasBankLoaded, classroomStatus.onClassroom, cursorScale, bridge]);
 
   useEffect(() => {
-    if (!hasBankLoaded || !classroomStatus.onClassroom || !autoMatchEnabled) {
+    if (!hasBankLoaded || !classroomStatus.onClassroom) {
       return;
     }
     const { courseKey, pairKey } = buildContextKeys(
@@ -307,9 +300,6 @@ export function App({
     const targetCourse = classroomStatus.courseTitle;
     const targetAssignment = classroomStatus.assignmentTitle;
     void enqueueBankUpdate((current) => {
-      if ((current.preferences.autoMatchContext ?? true) === false) {
-        return current;
-      }
       const match = resolveContextMatch(current, targetCourse, targetAssignment);
       if (!match) {
         return current;
@@ -331,7 +321,6 @@ export function App({
     }).catch(() => {});
   }, [
     hasBankLoaded,
-    autoMatchEnabled,
     classroomStatus.onClassroom,
     classroomStatus.courseTitle,
     classroomStatus.assignmentTitle,

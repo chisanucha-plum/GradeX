@@ -1612,29 +1612,39 @@ textarea:focus-visible,
   gap: 6px;
 }
 
-.cursor-scale-header {
+.late-points-inline {
+  padding-left: 23px;
+  max-width: 160px;
+}
+
+.advanced-disclosure {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  background: var(--bg-subtle);
+}
+
+.advanced-disclosure summary {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.advanced-disclosure-body {
+  margin-top: 8px;
+}
+
+.ai-footer-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 4px;
 }
 
-.cursor-scale-header .field-label {
-  margin-bottom: 0;
-}
-
-.cursor-scale-value {
+.ai-autosave-hint {
   font-size: 11.5px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.cursor-scale-slider {
-  width: 100%;
-  margin: 2px 0 4px;
-  accent-color: var(--accent);
-  cursor: pointer;
+  color: var(--text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -186,12 +186,12 @@ describe('ManageTab & App integration', () => {
     // 1. Add a new Subject: Web Programming
     await user.click(within(manageTab).getByRole('button', { name: '+ เพิ่มรายวิชา' }));
     await user.type(within(manageTab).getByLabelText('ชื่อรายวิชา'), 'Web Programming');
-    const maxScoreInput = within(manageTab).getByLabelText('คะแนนเต็มเริ่มต้น') as HTMLInputElement;
+    const maxScoreInput = within(manageTab).getByLabelText('คะแนนเต็ม') as HTMLInputElement;
     await user.clear(maxScoreInput);
     await user.type(maxScoreInput, '20');
-    await user.selectOptions(within(manageTab).getByLabelText('ฐานคะแนนเริ่มต้น'), 'max');
+    await user.selectOptions(within(manageTab).getByLabelText('วิธีคิดคะแนน'), 'max');
     await user.type(
-      within(manageTab).getByLabelText('เกณฑ์/บริบทสำหรับ AI (ไม่บังคับ)'),
+      within(manageTab).getByLabelText('เกณฑ์ตรวจ (ไม่บังคับ)'),
       'เน้นโครงสร้าง HTML5 และความถูกต้องของ CSS',
     );
     await user.click(within(manageTab).getByRole('button', { name: 'เพิ่มรายวิชา' }));
@@ -237,10 +237,10 @@ describe('ManageTab & App integration', () => {
     // 2. Add an Assignment with rubricContext under Web Programming
     await user.click(screen.getByRole('button', { name: '+ เพิ่มใบงาน' }));
     await user.type(screen.getByLabelText('ชื่อใบงาน'), 'Lab 1: Responsive Grid');
-    const asnMaxInput = screen.getByLabelText('คะแนนเต็มเฉพาะใบงาน (ว่าง = ใช้ค่าวิชา)');
+    const asnMaxInput = screen.getByLabelText('คะแนนเต็ม (ว่าง = ตามวิชา)');
     await user.type(asnMaxInput, '15');
     await user.type(
-      screen.getByLabelText('เกณฑ์ใบงานสำหรับ AI (ไม่บังคับ)'),
+      screen.getByLabelText('เกณฑ์ตรวจใบงาน (ไม่บังคับ)'),
       'ต้องใช้ CSS Grid อย่างน้อย 2 คอลัมน์',
     );
     await user.click(screen.getByRole('button', { name: 'เพิ่มใบงาน' }));
@@ -283,7 +283,7 @@ describe('ManageTab & App integration', () => {
     const confirmDialog = screen.getByRole('alertdialog', {
       name: 'ยืนยันการลบรายวิชา Web Programming',
     });
-    expect(within(confirmDialog).getByText(/ยืนยันลบวิชานี้\?/)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/ลบวิชา/)).toBeInTheDocument();
     await user.click(within(confirmDialog).getByRole('button', { name: 'ยืนยันลบ' }));
 
     await waitFor(() => {
@@ -351,11 +351,11 @@ describe('ManageTab & App integration', () => {
 
     // Delete Assignment cascades assignment comments while keeping subject & subject/global comments
     await user.click(
-      screen.getByRole('button', { name: 'ลบใบงาน Lab ตัวอย่าง - String & Loop' }),
+      screen.getByRole('button', { name: 'ลบใบงาน Lab 1 - String & Loop' }),
     );
     await waitFor(() => {
       const bank = harness.store.gradingBank as GradingBankData;
-      expect(bank.assignments.some((a) => a.name === 'Lab ตัวอย่าง - String & Loop')).toBe(false);
+      expect(bank.assignments.some((a) => a.name === 'Lab 1 - String & Loop')).toBe(false);
       expect(
         bank.comments.some((c) => c.assignmentId === 'assign-python-string-loop'),
       ).toBe(false);
@@ -398,11 +398,11 @@ describe('ManageTab & App integration', () => {
     const apiKeyInput = (await screen.findByLabelText('Gemini API Key')) as HTMLInputElement;
     expect(apiKeyInput.type).toBe('password');
     await user.type(apiKeyInput, 'AIzaSecretKey99');
-    await user.click(screen.getByRole('button', { name: 'แสดงคีย์' }));
+    await user.click(screen.getByRole('button', { name: 'แสดง' }));
     expect(apiKeyInput.type).toBe('text');
 
-    await user.click(screen.getByRole('button', { name: 'gemini-3.5-flash-lite' }));
-    expect((screen.getByLabelText('Gemini Model') as HTMLInputElement).value).toBe(
+    await user.click(screen.getByRole('button', { name: /Flash-Lite/ }));
+    expect((screen.getByLabelText('โมเดล Gemini') as HTMLInputElement).value).toBe(
       'gemini-3.5-flash-lite',
     );
 
@@ -410,10 +410,10 @@ describe('ManageTab & App integration', () => {
     await user.click(screen.getByRole('button', { name: 'Local AI' }));
     expect(screen.getByText(/OLLAMA_ORIGINS=\*/)).toBeInTheDocument();
 
-    const baseUrlInput = screen.getByLabelText('Local AI Base URL') as HTMLInputElement;
+    const baseUrlInput = screen.getByLabelText('ที่อยู่เซิร์ฟเวอร์') as HTMLInputElement;
     expect(baseUrlInput.value).toBe('http://localhost:11434');
-    await user.selectOptions(screen.getByLabelText('รูปแบบ API'), 'ollama');
-    await user.type(screen.getByLabelText('ชื่อโมเดล Local AI'), 'qwen2.5vl');
+    await user.selectOptions(screen.getByLabelText('โปรแกรมที่ใช้'), 'ollama');
+    await user.type(screen.getByLabelText('ชื่อโมเดล'), 'qwen2.5vl');
 
     await user.click(screen.getByRole('button', { name: 'ทดสอบการเชื่อมต่อ' }));
 
@@ -439,7 +439,7 @@ describe('ManageTab & App integration', () => {
     expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).value).toBe(
       'AIzaSecretKey99',
     );
-    expect((screen.getByLabelText('Gemini Model') as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText('โมเดล Gemini') as HTMLInputElement).value).toBe(
       'gemini-3.5-flash-lite',
     );
     await user.click(screen.getByRole('button', { name: 'ทดสอบการเชื่อมต่อ' }));
@@ -449,7 +449,7 @@ describe('ManageTab & App integration', () => {
 
     // Switch back to Local AI and verify Local AI fields were preserved too
     await user.click(screen.getByRole('button', { name: 'Local AI' }));
-    expect((screen.getByLabelText('ชื่อโมเดล Local AI') as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText('ชื่อโมเดล') as HTMLInputElement).value).toBe(
       'qwen2.5vl',
     );
 
@@ -480,12 +480,11 @@ describe('ManageTab & App integration', () => {
 
     await screen.findByRole('tab', { name: 'ตรวจงาน' });
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
 
-    // Edit quickScores safely ignoring non-numeric entries + change separator & fill mode
-    await user.selectOptions(screen.getByLabelText('รูปแบบตัวคั่นคอมเมนต์'), 'comma');
-    await user.selectOptions(screen.getByLabelText('โหมดการกรอกคอมเมนต์ลง Classroom'), 'replace');
-    const quickScoresInput = screen.getByLabelText('ปุ่มลัดคะแนน (คั่นด้วยจุลภาค)');
+    // Edit quickScores safely ignoring non-numeric entries + change separator
+    await user.selectOptions(screen.getByLabelText('รูปแบบคอมเมนต์'), 'comma');
+    const quickScoresInput = screen.getByLabelText('ปุ่มคะแนนด่วน (คั่นด้วย ,)');
     await user.clear(quickScoresInput);
     await user.type(quickScoresInput, '20, invalid, 15, 0');
     await user.tab();
@@ -493,20 +492,19 @@ describe('ManageTab & App integration', () => {
     await waitFor(() => {
       const bank = harness.store.gradingBank as GradingBankData;
       expect(bank.preferences.separator).toBe('comma');
-      expect(bank.preferences.commentFillMode).toBe('replace');
       expect(bank.preferences.quickScores).toEqual([20, 15, 0]);
     });
 
     // Export JSON -> no geminiApiKey / aiConfig leaked
-    await user.click(screen.getByRole('button', { name: 'Export JSON' }));
+    await user.click(screen.getByRole('button', { name: 'ส่งออก JSON' }));
     expect(harness.downloadJson).toHaveBeenCalledTimes(1);
     const [filename, exportedJson] = harness.downloadJson.mock.calls[0] as [string, string];
-    expect(filename).toMatch(/^classroom-grading-bank-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(filename).toMatch(/^gradex-backup-\d{4}-\d{2}-\d{2}\.json$/);
     expect(exportedJson).not.toContain('AIzaTopSecretDoNotExport');
     expect(exportedJson).not.toContain('geminiApiKey');
     expect(JSON.parse(exportedJson).subjects).toHaveLength(1);
 
-    const importInput = screen.getByLabelText('เลือกไฟล์ JSON สำรองข้อมูล') as HTMLInputElement;
+    const importInput = screen.getByLabelText('เลือกไฟล์ JSON') as HTMLInputElement;
 
     // 1. Corrupt JSON rejected with Thai error without mutating bank
     const corruptFile = new File(['{not valid json'], 'corrupt.json', {
@@ -592,7 +590,7 @@ describe('ManageTab & App integration', () => {
     });
 
     // 5. Reset to seed via two-step inline confirmation (no window.confirm)
-    await user.click(screen.getByRole('button', { name: 'รีเซ็ตเป็นชุดตัวอย่างเริ่มต้น' }));
+    await user.click(screen.getByRole('button', { name: 'รีเซ็ตเป็นค่าเริ่มต้น' }));
     await user.click(screen.getByRole('button', { name: 'ยืนยันรีเซ็ต' }));
 
     await waitFor(() => {
@@ -602,7 +600,7 @@ describe('ManageTab & App integration', () => {
     });
   });
 
-  it('auto-resets GradeTab selections & AI attachments on studentKey switch when autoResetOnStudentChange is true, and preserves when false', async () => {
+  it('auto-resets GradeTab selections & AI attachments on studentKey switch and ignores transient null flicker', async () => {
     const user = userEvent.setup({ delay: null });
     const harness = makeTestHarness({
       initialStatus: { studentKey: 'stu-1', detectedMaxScore: null },
@@ -641,7 +639,7 @@ describe('ManageTab & App integration', () => {
     expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
     expect(screen.getByText('work1.py')).toBeInTheDocument();
 
-    // Switch to a DIFFERENT studentKey -> auto-resets!
+    // Switch to a DIFFERENT studentKey -> always auto-resets
     act(() => {
       harness.emitStatus({
         onClassroom: true,
@@ -657,37 +655,6 @@ describe('ManageTab & App integration', () => {
       expect(screen.queryByText('work1.py')).not.toBeInTheDocument();
     });
 
-    // Disable autoResetOnStudentChange in General settings
-    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
-    const autoResetCheckbox = screen.getByLabelText('ล้างค่าอัตโนมัติเมื่อเปลี่ยนนักเรียน');
-    expect(autoResetCheckbox).toBeChecked();
-    await user.click(autoResetCheckbox);
-    expect(autoResetCheckbox).not.toBeChecked();
-
-    // Go back to GradeTab, check a comment & attach a file
-    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
-    await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
-    await user.upload(
-      screen.getByTestId('ai-file-input') as HTMLInputElement,
-      new File(['print(2)'], 'work2.py', { type: 'text/x-python' }),
-    );
-    expect(await screen.findByText('work2.py')).toBeInTheDocument();
-
-    // Switch to stu-3 with autoResetOnStudentChange = false -> preserved!
-    act(() => {
-      harness.emitStatus({
-        onClassroom: true,
-        canFillGrade: true,
-        canFillComment: true,
-        detectedMaxScore: null,
-        studentKey: 'stu-3',
-      });
-    });
-
-    expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
-    expect(screen.getByText('work2.py')).toBeInTheDocument();
-
     // Cleanup unsubscribes listener
     expect(harness.listenerCount()).toBe(1);
     unmount();
@@ -695,8 +662,7 @@ describe('ManageTab & App integration', () => {
     expect(harness.listenerCount()).toBe(0);
   });
 
-  it('propagates detectedMaxScore: 20 when autoDetectMaxScore is true and ignores it when false', async () => {
-    const user = userEvent.setup({ delay: null });
+  it('auto-propagates detectedMaxScore: 20 from Classroom into GradeTab', async () => {
     const harness = makeTestHarness({
       initialStatus: { studentKey: 'stu-1', detectedMaxScore: null },
     });
@@ -729,16 +695,6 @@ describe('ManageTab & App integration', () => {
     await waitFor(() => {
       expect((screen.getByLabelText('คะแนนเต็ม') as HTMLInputElement).value).toBe('20');
       expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('20');
-    });
-
-    // Toggle autoDetectMaxScore off -> falls back to assignment/subject default (10)
-    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
-    await user.click(screen.getByLabelText('ดึงคะแนนเต็มจากหน้า Classroom อัตโนมัติ'));
-    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
-
-    await waitFor(() => {
-      expect((screen.getByLabelText('คะแนนเต็ม') as HTMLInputElement).value).toBe('10');
     });
   });
 
@@ -804,7 +760,7 @@ describe('ManageTab & App integration', () => {
 
     await screen.findByRole('tab', { name: 'ตรวจงาน' });
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
 
     const replacementBank: GradingBankData = {
       ...createSeedGradingBank(),
@@ -822,7 +778,7 @@ describe('ManageTab & App integration', () => {
     };
 
     await user.click(screen.getByLabelText('แทนที่ทั้งหมด (Replace)'));
-    const importInput = screen.getByLabelText('เลือกไฟล์ JSON สำรองข้อมูล') as HTMLInputElement;
+    const importInput = screen.getByLabelText('เลือกไฟล์ JSON') as HTMLInputElement;
     await user.upload(
       importInput,
       new File([serializeGradingBankExport(replacementBank)], 'quota-fail.json', {
@@ -842,8 +798,8 @@ describe('ManageTab & App integration', () => {
     expect(within(manageSubjects).queryByText('Imported Failed Subject')).not.toBeInTheDocument();
 
     // Seed reset failure also surfaces cleanly without unhandled rejection
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
-    await user.click(screen.getByRole('button', { name: 'รีเซ็ตเป็นชุดตัวอย่างเริ่มต้น' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
+    await user.click(screen.getByRole('button', { name: 'รีเซ็ตเป็นค่าเริ่มต้น' }));
     await user.click(screen.getByRole('button', { name: 'ยืนยันรีเซ็ต' }));
     expect(await screen.findByTestId('backup-notice')).toHaveTextContent(
       'QuotaExceededError: พื้นที่จัดเก็บเต็ม',
@@ -869,7 +825,7 @@ describe('ManageTab & App integration', () => {
 
     const noForCheckbox = await screen.findByRole('checkbox', { name: /ยังไม่ใช้ for/ });
     await user.click(noForCheckbox);
-    await user.type(screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)'), 'ตรวจสอบบรรทัดที่ 5');
+    await user.type(screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)'), 'ตรวจสอบบรรทัดที่ 5');
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
     await user.upload(
@@ -886,9 +842,9 @@ describe('ManageTab & App integration', () => {
 
     expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
     expect(
-      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+      (screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)') as HTMLInputElement).value,
     ).toBe('ตรวจสอบบรรทัดที่ 5');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe(
       'ยังไม่ใช้ for\nตรวจสอบบรรทัดที่ 5',
     );
     expect(screen.getByText('draft.py')).toBeInTheDocument();
@@ -898,7 +854,7 @@ describe('ManageTab & App integration', () => {
     await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
     expect(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ })).toBeChecked();
     expect(
-      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+      (screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)') as HTMLInputElement).value,
     ).toBe('ตรวจสอบบรรทัดที่ 5');
   });
 
@@ -925,7 +881,7 @@ describe('ManageTab & App integration', () => {
     const dialog = screen.getByRole('alertdialog', {
       name: 'ยืนยันการลบรายวิชา Python พื้นฐาน',
     });
-    expect(within(dialog).getByText(/ยืนยันลบวิชานี้\?/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ลบวิชา/)).toBeInTheDocument();
     expect((harness.store.gradingBank as GradingBankData).subjects).toHaveLength(1);
     expect(confirmSpy).not.toHaveBeenCalled();
 
@@ -935,7 +891,7 @@ describe('ManageTab & App integration', () => {
       screen.queryByRole('alertdialog', { name: 'ยืนยันการลบรายวิชา Python พื้นฐาน' }),
     ).not.toBeInTheDocument();
     expect((harness.store.gradingBank as GradingBankData).subjects).toHaveLength(1);
-    expect((harness.store.gradingBank as GradingBankData).assignments).toHaveLength(2);
+    expect((harness.store.gradingBank as GradingBankData).assignments).toHaveLength(1);
 
     // Confirm cascade-deletes subject + its assignment + subject/assignment comments, keeping global
     await user.click(screen.getByRole('button', { name: 'ลบรายวิชา Python พื้นฐาน' }));
@@ -1044,8 +1000,8 @@ describe('ManageTab & App integration', () => {
     await user.click(screen.getByRole('button', { name: 'เพิ่มรายวิชา' }));
 
     // Mutation 2 (queued concurrently before Mutation 1 rejects): switch to General & change separator to 'comma'
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
-    await user.selectOptions(screen.getByLabelText('รูปแบบตัวคั่นคอมเมนต์'), 'comma');
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
+    await user.selectOptions(screen.getByLabelText('รูปแบบคอมเมนต์'), 'comma');
 
     // Mutation 3 (queued concurrently): quick-add / merge import while Mutation 2 commits
     const importExtra: GradingBankData = {
@@ -1063,7 +1019,7 @@ describe('ManageTab & App integration', () => {
       comments: [],
     };
     await user.upload(
-      screen.getByLabelText('เลือกไฟล์ JSON สำรองข้อมูล') as HTMLInputElement,
+      screen.getByLabelText('เลือกไฟล์ JSON') as HTMLInputElement,
       new File([serializeGradingBankExport(importExtra)], 'concurrent.json', {
         type: 'application/json',
       }),
@@ -1194,67 +1150,6 @@ describe('ManageTab & App integration', () => {
     });
   });
 
-  it('respects autoMatchContext toggle in ManageTab General settings', async () => {
-    const user = userEvent.setup();
-    const seed = createSeedGradingBank();
-    const pythonId = seed.subjects[0].id;
-    const initialBank: GradingBankData = {
-      ...seed,
-      subjects: [
-        ...seed.subjects,
-        {
-          id: 'subj-prog',
-          name: 'การเขียนโปรแกรมคอมพิวเตอร์ 2',
-          defaultMaxScore: 10,
-          defaultScoringBase: 'max',
-          order: 1,
-        },
-      ],
-    };
-
-    const harness = makeTestHarness({ bank: initialBank });
-    render(
-      <App
-        storageClient={harness.storageClient}
-        bridge={harness.bridge}
-        evaluateAi={harness.evaluateAi}
-        testConnection={harness.testConnection}
-        downloadJson={harness.downloadJson}
-      />,
-    );
-
-    await screen.findByLabelText('รายวิชา');
-    await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
-
-    const autoMatchCheckbox = screen.getByRole('checkbox', {
-      name: /สลับรายวิชาและใบงานอัตโนมัติตามหน้า Classroom/,
-    });
-    expect(autoMatchCheckbox).toBeChecked();
-    await user.click(autoMatchCheckbox);
-    expect(autoMatchCheckbox).not.toBeChecked();
-
-    await user.click(screen.getByRole('tab', { name: 'ตรวจงาน' }));
-    const subjectSelect = screen.getByLabelText('รายวิชา') as HTMLSelectElement;
-    expect(subjectSelect.value).toBe(pythonId);
-
-    act(() => {
-      harness.emitStatus({
-        onClassroom: true,
-        canFillGrade: true,
-        canFillComment: true,
-        detectedMaxScore: 10,
-        studentKey: 'stu-m412-2',
-        courseTitle: 'ม.4/12 การเขียนโปรแกรมคอมพิวเตอร์ 2 - 2/2569',
-        assignmentTitle: 'Lab 1',
-      });
-    });
-
-    // Wait a tick and verify subject did NOT switch
-    await Promise.resolve();
-    expect(subjectSelect.value).toBe(pythonId);
-  });
-
   it('records the order-first active subject when selecting an assignment with unset lastSelectedSubjectId after reordering', async () => {
     const user = userEvent.setup();
     const seed = createSeedGradingBank();
@@ -1341,10 +1236,10 @@ describe('ManageTab & App integration', () => {
 
     const fillCommentToggle = await screen.findByRole('checkbox', { name: 'กรอกคอมเมนต์' });
     const postToggle = screen.getByRole('checkbox', { name: 'โพสต์ทันที' });
-    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' });
+    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไป' });
     expect(fillCommentToggle).toBeChecked();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'สอบกลางภาค' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Lab 1 - String & Loop' })).toBeInTheDocument();
 
     await user.click(nextToggle);
     await waitFor(() => {
@@ -1395,6 +1290,7 @@ describe('ManageTab & App integration', () => {
     await user.click(mcpBtn);
     expect(mcpBtn).toHaveAttribute('aria-pressed', 'true');
 
+    await user.click(screen.getByText('ตั้งค่าพอร์ต (ขั้นสูง)'));
     const urlInput = screen.getByLabelText('MCP Bridge URL') as HTMLInputElement;
     expect(urlInput.value).toBe('http://127.0.0.1:18765');
 
@@ -1495,9 +1391,9 @@ describe('ManageTab & App integration', () => {
 
     await screen.findByLabelText('รายวิชา');
     await user.click(screen.getByRole('tab', { name: 'จัดการ & ตั้งค่า' }));
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
 
-    await user.click(screen.getByRole('button', { name: 'ใหญ่มาก (2.1x)' }));
+    await user.click(screen.getByRole('button', { name: 'ใหญ่มาก' }));
 
     await waitFor(() => {
       const savedBank = harness.store.gradingBank as GradingBankData;
@@ -1542,9 +1438,9 @@ describe('ManageTab & App integration', () => {
     });
     expect(screen.getByTestId('edit-assignment-form')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'ทั่วไป & สำรองข้อมูล' }));
+    await user.click(screen.getByRole('button', { name: 'ทั่วไป' }));
     const skipToggle = screen.getByLabelText(
-      'ข้ามนักเรียนที่มีคะแนนอยู่แล้วอัตโนมัติระหว่างตรวจต่อเนื่อง',
+      'ข้ามคนที่มีคะแนนแล้วระหว่างตรวจต่อเนื่อง',
     ) as HTMLInputElement;
     expect(skipToggle.checked).toBe(true);
     await user.click(skipToggle);

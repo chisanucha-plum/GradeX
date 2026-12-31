@@ -220,11 +220,11 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     const name = newSubName.trim();
     const max = parseNonNegativeNumber(newSubMax);
     if (!name) {
-      setBankError('กรุณากรอกชื่อรายวิชา');
+      setBankError('ใส่ชื่อรายวิชาก่อน');
       return;
     }
     if (max === null) {
-      setBankError('คะแนนเต็มเริ่มต้นต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('คะแนนเต็มต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
 
@@ -279,11 +279,11 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     const name = editSubName.trim();
     const max = parseNonNegativeNumber(editSubMax);
     if (!name) {
-      setBankError('กรุณากรอกชื่อรายวิชา');
+      setBankError('ใส่ชื่อรายวิชาก่อน');
       return;
     }
     if (max === null) {
-      setBankError('คะแนนเต็มเริ่มต้นต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('คะแนนเต็มต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
     const rubric = editSubRubric.trim();
@@ -325,12 +325,12 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     if (!activeSubject) return;
     const name = newAsnName.trim();
     if (!name) {
-      setBankError('กรุณากรอกชื่อใบงาน');
+      setBankError('ใส่ชื่อใบงานก่อน');
       return;
     }
     const maxParsed = newAsnMax.trim() ? parseNonNegativeNumber(newAsnMax) : undefined;
     if (newAsnMax.trim() && maxParsed === null) {
-      setBankError('คะแนนเต็มของใบงานต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('คะแนนเต็มต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
 
@@ -387,12 +387,12 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     e.preventDefault();
     const name = editAsnName.trim();
     if (!name) {
-      setBankError('กรุณากรอกชื่อใบงาน');
+      setBankError('ใส่ชื่อใบงานก่อน');
       return;
     }
     const maxParsed = editAsnMax.trim() ? parseNonNegativeNumber(editAsnMax) : undefined;
     if (editAsnMax.trim() && maxParsed === null) {
-      setBankError('คะแนนเต็มของใบงานต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('คะแนนเต็มต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
     const rubric = editAsnRubric.trim();
@@ -451,12 +451,12 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     e.preventDefault();
     const text = newCmtText.trim();
     if (!text) {
-      setBankError('กรุณากรอกข้อความคอมเมนต์');
+      setBankError('ใส่ข้อความคอมเมนต์ก่อน');
       return;
     }
     const val = newCmtMode === 'none' ? 0 : parseNonNegativeNumber(newCmtValue);
     if (val === null) {
-      setBankError('จำนวนคะแนนของคอมเมนต์ต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('จำนวนคะแนนต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
 
@@ -511,12 +511,12 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
     e.preventDefault();
     const text = editCmtText.trim();
     if (!text) {
-      setBankError('กรุณากรอกข้อความคอมเมนต์');
+      setBankError('ใส่ข้อความคอมเมนต์ก่อน');
       return;
     }
     const val = editCmtMode === 'none' ? 0 : parseNonNegativeNumber(editCmtValue);
     if (val === null) {
-      setBankError('จำนวนคะแนนของคอมเมนต์ต้องเป็นตัวเลขที่ไม่ติดลบ');
+      setBankError('จำนวนคะแนนต้องเป็นตัวเลขที่ไม่ติดลบ');
       return;
     }
 
@@ -527,11 +527,11 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
       nextScope === 'assignment' ? (original.assignmentId ?? activeAssignment?.id) : undefined;
 
     if (nextScope === 'subject' && !nextSubjectId) {
-      setBankError('กรุณาเลือกรายวิชาสำหรับคอมเมนต์ระดับรายวิชา');
+      setBankError('เลือกรายวิชาก่อน');
       return;
     }
     if (nextScope === 'assignment' && (!nextSubjectId || !nextAssignmentId)) {
-      setBankError('กรุณาเลือกใบงานสำหรับคอมเมนต์ระดับใบงาน');
+      setBankError('เลือกใบงานก่อน');
       return;
     }
 
@@ -635,7 +635,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
             <div className="manage-form-row">
               <div>
                 <label htmlFor="add-subject-max" className="field-label">
-                  คะแนนเต็มเริ่มต้น
+                  คะแนนเต็ม
                 </label>
                 <input
                   id="add-subject-max"
@@ -649,7 +649,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
               </div>
               <div>
                 <label htmlFor="add-subject-base" className="field-label">
-                  ฐานคะแนนเริ่มต้น
+                  วิธีคิดคะแนน
                 </label>
                 <select
                   id="add-subject-base"
@@ -657,20 +657,20 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
                   value={newSubBase}
                   onChange={(e) => setNewSubBase(e.target.value as ScoringBase)}
                 >
-                  <option value="max">หักจากคะแนนเต็ม</option>
+                  <option value="max">หักจากเต็ม</option>
                   <option value="zero">บวกจาก 0</option>
                 </select>
               </div>
             </div>
             <div>
               <label htmlFor="add-subject-rubric" className="field-label">
-                เกณฑ์/บริบทสำหรับ AI (ไม่บังคับ)
+                เกณฑ์ตรวจ (ไม่บังคับ)
               </label>
               <textarea
                 id="add-subject-rubric"
                 rows={2}
                 className="textarea"
-                placeholder="ระบุแนวทางการตรวจสำหรับ AI ในรายวิชานี้..."
+                placeholder="แนวทางให้ AI ช่วยตรวจในวิชานี้..."
                 value={newSubRubric}
                 onChange={(e) => setNewSubRubric(e.target.value)}
               />
@@ -691,7 +691,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
         ) : null}
 
         {sortedSubjects.length === 0 ? (
-          <p className="empty-hint">ยังไม่มีรายวิชา กด + เพิ่มรายวิชา เพื่อเริ่มต้น</p>
+          <p className="empty-hint">ยังไม่มีรายวิชา</p>
         ) : (
           <div className="manage-list">
             {sortedSubjects.map((subject, idx) => {
@@ -786,8 +786,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
                       aria-label={`ยืนยันการลบรายวิชา ${subject.name}`}
                     >
                       <span>
-                        ยืนยันลบวิชานี้? ใบงานและคอมเมนต์ทั้งหมดในรายวิชา &ldquo;{subject.name}
-                        &rdquo; จะถูกลบด้วย
+                        ลบวิชา &ldquo;{subject.name}&rdquo; พร้อมใบงานและคอมเมนต์ทั้งหมด?
                       </span>
                       <div className="manage-form-actions">
                         <button
@@ -923,7 +922,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
             <div className="manage-form-row">
               <div>
                 <label htmlFor="add-assignment-max" className="field-label">
-                  คะแนนเต็มเฉพาะใบงาน (ว่าง = ใช้ค่าวิชา)
+                  คะแนนเต็ม (ว่าง = ตามวิชา)
                 </label>
                 <input
                   id="add-assignment-max"
@@ -938,7 +937,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
               </div>
               <div>
                 <label htmlFor="add-assignment-base" className="field-label">
-                  ฐานคะแนนเฉพาะใบงาน
+                  วิธีคิดคะแนน
                 </label>
                 <select
                   id="add-assignment-base"
@@ -946,21 +945,21 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
                   value={newAsnBase}
                   onChange={(e) => setNewAsnBase(e.target.value as '' | ScoringBase)}
                 >
-                  <option value="">ใช้ตามรายวิชา</option>
-                  <option value="max">หักจากคะแนนเต็ม</option>
+                  <option value="">ตามรายวิชา</option>
+                  <option value="max">หักจากเต็ม</option>
                   <option value="zero">บวกจาก 0</option>
                 </select>
               </div>
             </div>
             <div>
               <label htmlFor="add-assignment-rubric" className="field-label">
-                เกณฑ์ใบงานสำหรับ AI (ไม่บังคับ)
+                เกณฑ์ตรวจใบงาน (ไม่บังคับ)
               </label>
               <textarea
                 id="add-assignment-rubric"
                 rows={2}
                 className="textarea"
-                placeholder="ระบุคำสั่งหรือจุดสำคัญของใบงานนี้..."
+                placeholder="จุดสำคัญหรือเงื่อนไขของใบงานนี้..."
                 value={newAsnRubric}
                 onChange={(e) => setNewAsnRubric(e.target.value)}
               />
@@ -981,9 +980,9 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
         ) : null}
 
         {!activeSubject ? (
-          <p className="empty-hint">เลือกรายวิชาด้านบนเพื่อจัดการใบงาน</p>
+          <p className="empty-hint">เลือกรายวิชาด้านบนก่อน</p>
         ) : subjectAssignments.length === 0 ? (
-          <p className="empty-hint">ยังไม่มีใบงานในรายวิชานี้</p>
+          <p className="empty-hint">ยังไม่มีใบงานในวิชานี้</p>
         ) : (
           <div className="manage-list">
             {subjectAssignments.map((assignment, idx) => {
@@ -1288,7 +1287,7 @@ export function BankManagerSection({ bank, onUpdateBank }: BankManagerSectionPro
         ) : null}
 
         {visibleComments.length === 0 ? (
-          <p className="empty-hint">ไม่พบคอมเมนต์ในหมวดนี้</p>
+          <p className="empty-hint">ยังไม่มีคอมเมนต์</p>
         ) : (
           <div className="manage-list">
             {visibleComments.map((comment) => {

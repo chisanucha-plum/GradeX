@@ -14,6 +14,7 @@ interface AiAssistBarProps {
   onToggleExpanded?: (next: boolean) => void;
   attachments: EvaluationAttachment[];
   canAutoFetch?: boolean;
+  willAutoLoop?: boolean;
   isCapturing?: boolean;
   isFetchingFiles?: boolean;
   isEvaluating: boolean;
@@ -93,6 +94,7 @@ export function AiAssistBar({
   onToggleExpanded,
   attachments,
   canAutoFetch = false,
+  willAutoLoop = false,
   isCapturing = false,
   isFetchingFiles = false,
   isEvaluating,
@@ -186,7 +188,7 @@ export function AiAssistBar({
               disabled={isCapturing || isFetchingFiles || isEvaluating || atMaxAttachments}
               onClick={() => void onCaptureTab()}
             >
-              {isCapturing ? 'กำลังแคปหน้าจอ...' : 'แคปหน้าจอแท็บนี้'}
+              {isCapturing ? 'กำลังแคป...' : 'แคปหน้าจอ'}
             </button>
             <button
               type="button"
@@ -224,7 +226,7 @@ export function AiAssistBar({
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
           >
-            ลากไฟล์มาวาง หรือกด Ctrl+V วางภาพ (สูงสุด {ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์)
+            วางภาพ (Ctrl+V) หรือลากไฟล์มาวาง (สูงสุด {ATTACHMENT_LIMITS.MAX_COUNT} ไฟล์)
           </div>
 
           {attachments.length > 0 ? (
@@ -295,18 +297,22 @@ export function AiAssistBar({
             onClick={() => void onEvaluate()}
           >
             {isFetchingFiles
-              ? 'กำลังดึงไฟล์จาก Classroom...'
+              ? 'กำลังดึงไฟล์...'
               : aiConfig.provider === 'mcp'
                 ? isEvaluating
-                  ? 'รอผลจาก Antigravity (พิมพ์ "ตรวจ")...'
+                  ? 'รอผลจาก Antigravity...'
                   : isAutoLoopRunning
-                    ? 'กำลังไปนักเรียนคนถัดไป...'
-                    : 'ส่งให้ Antigravity ประเมิน'
+                    ? 'ไปคนถัดไป...'
+                    : willAutoLoop
+                      ? 'ตรวจต่อเนื่อง (Antigravity)'
+                      : 'ตรวจด้วย Antigravity'
                 : isEvaluating
-                  ? 'กำลังให้ AI ประเมิน...'
+                  ? 'กำลังตรวจ...'
                   : isAutoLoopRunning
-                    ? 'กำลังไปนักเรียนคนถัดไป...'
-                    : 'ให้ AI ประเมิน'}
+                    ? 'ไปคนถัดไป...'
+                    : willAutoLoop
+                      ? 'ตรวจต่อเนื่องด้วย AI'
+                      : 'ให้ AI ตรวจ'}
           </button>
 
           {isAutoLoopRunning && onStopAutoLoop ? (
@@ -315,7 +321,7 @@ export function AiAssistBar({
               className="btn btn-danger btn-sm"
               onClick={onStopAutoLoop}
             >
-              หยุดตรวจต่อเนื่อง
+              หยุดตรวจ
             </button>
           ) : null}
 
@@ -331,7 +337,7 @@ export function AiAssistBar({
                 <span className="ai-result-count">
                   {aiResult.selectedCommentIds.length > 0
                     ? `แนะนำ ${aiResult.selectedCommentIds.length} รายการ`
-                    : 'ไม่พบจุดหักคะแนนในรายการ'}
+                    : 'งานเรียบร้อย (ไม่พบจุดหัก)'}
                 </span>
               </div>
               <p className="ai-result-summary">{aiResult.summary}</p>

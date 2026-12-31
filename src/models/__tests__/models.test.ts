@@ -75,9 +75,6 @@ describe('models constants and enums', () => {
       ],
       preferences: {
         separator: CommentSeparator.Bullet,
-        commentFillMode: CommentFillMode.Append,
-        autoResetOnStudentChange: true,
-        autoDetectMaxScore: true,
         quickScores: [10, 8, 5, 0],
         aiPanelExpanded: false,
       },

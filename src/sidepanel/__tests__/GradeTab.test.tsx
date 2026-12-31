@@ -98,7 +98,7 @@ describe('GradeTab', () => {
     const props = makeProps();
     const { rerender } = render(<GradeTab {...props} />);
 
-    expect(screen.getByText('พร้อมกรอก (Classroom)')).toBeInTheDocument();
+    expect(screen.getByText('พร้อมกรอก')).toBeInTheDocument();
 
     const assignGroup = screen.getByTestId('comment-group-assignment');
     const subjectGroup = screen.getByTestId('comment-group-subject');
@@ -139,7 +139,7 @@ describe('GradeTab', () => {
     render(<GradeTab {...makeProps()} />);
 
     const scoreInput = screen.getByLabelText('คะแนน') as HTMLInputElement;
-    const previewTextarea = screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement;
+    const previewTextarea = screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement;
 
     expect(scoreInput.value).toBe('10');
     expect(previewTextarea.value).toBe('');
@@ -159,7 +159,7 @@ describe('GradeTab', () => {
     expect(scoreInput.value).toBe('7');
 
     // Extra note appends on new line
-    const extraNoteInput = screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)');
+    const extraNoteInput = screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)');
     await user.type(extraNoteInput, 'ส่งแก้ภายในวันศุกร์');
     expect(previewTextarea.value).toBe(
       '- ยังไม่ใช้ for\n- ตัวแปรไม่ใช่ภาษาไทย\nส่งแก้ภายในวันศุกร์',
@@ -230,14 +230,14 @@ describe('GradeTab', () => {
     render(<GradeTab {...makeProps()} />);
 
     await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
-    const previewTextarea = screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement;
+    const previewTextarea = screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement;
     expect(previewTextarea.value).toBe('ยังไม่ใช้ for');
 
     await user.clear(previewTextarea);
     await user.type(previewTextarea, 'ข้อความที่ครูปรับเอง');
     expect(previewTextarea.value).toBe('ข้อความที่ครูปรับเอง');
 
-    const syncBtn = screen.getByRole('button', { name: 'ซิงก์จากรายการที่เลือก' });
+    const syncBtn = screen.getByRole('button', { name: 'ใช้ตามที่ติ๊ก' });
     expect(syncBtn).toBeInTheDocument();
 
     // Toggling another comment must NOT overwrite custom preview text
@@ -246,7 +246,7 @@ describe('GradeTab', () => {
 
     await user.click(syncBtn);
     expect(previewTextarea.value).toBe('- ยังไม่ใช้ for\n- ส่งงานไม่ครบ');
-    expect(screen.queryByRole('button', { name: 'ซิงก์จากรายการที่เลือก' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ใช้ตามที่ติ๊ก' })).not.toBeInTheDocument();
   });
 
   it('creates a new comment via inline + เพิ่มด่วน and immediately selects it', async () => {
@@ -290,7 +290,7 @@ describe('GradeTab', () => {
     const addedCheckbox = await screen.findByRole('checkbox', { name: /ลืมปิดวงเล็บ/ });
     expect(addedCheckbox).toBeChecked();
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8.5');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe(
       'ลืมปิดวงเล็บ',
     );
   });
@@ -309,7 +309,7 @@ describe('GradeTab', () => {
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
 
-    expect(screen.getByRole('button', { name: 'ให้ AI ประเมิน' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ให้ AI ตรวจ' })).toBeDisabled();
     const settingsBtn = screen.getByRole('button', { name: 'ไปตั้งค่า AI' });
     await user.click(settingsBtn);
     expect(onOpenAiSettings).toHaveBeenCalledTimes(1);
@@ -334,7 +334,7 @@ describe('GradeTab', () => {
     expect(within(chip).getByText(/KB|MB/)).toBeInTheDocument();
     expect(within(chip).getByRole('button', { name: /ลบไฟล์ student_work\.py/ })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ตรวจ' }));
 
     await waitFor(() => {
       expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
@@ -365,10 +365,10 @@ describe('GradeTab', () => {
     await user.click(useNoteBtn);
 
     expect(
-      (screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement).value,
+      (screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)') as HTMLInputElement).value,
     ).toBe('ควรทบทวนการใช้ for loop เพิ่มเติม');
     expect(
-      (screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value,
+      (screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value,
     ).toContain('ควรทบทวนการใช้ for loop เพิ่มเติม');
   });
 
@@ -378,7 +378,7 @@ describe('GradeTab', () => {
     render(<GradeTab {...props} />);
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
-    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอ' }));
 
     await waitFor(() => {
       expect(props.onCaptureTab).toHaveBeenCalledTimes(1);
@@ -426,7 +426,7 @@ describe('GradeTab', () => {
     );
     await screen.findByText('student_a.py');
 
-    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ตรวจ' }));
     expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
 
     // Teacher switches to Student B before Student A's AI response returns
@@ -501,7 +501,7 @@ describe('GradeTab', () => {
     );
     await screen.findByText('student_err.py');
 
-    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ตรวจ' }));
     expect(props.onEvaluateAi).toHaveBeenCalledTimes(1);
 
     // Teacher clicks ล้างค่า while AI is still running
@@ -529,7 +529,7 @@ describe('GradeTab', () => {
 
     // Local AI with empty model shows unconfigured warning + disables evaluate
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
-    expect(screen.getByRole('button', { name: 'ให้ AI ประเมิน' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ให้ AI ตรวจ' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'ไปตั้งค่า AI' })).toBeInTheDocument();
 
     // Drag-and-drop file onto dropzone and remove it
@@ -563,7 +563,7 @@ describe('GradeTab', () => {
     await user.click(screen.getByRole('button', { name: 'ล้างค่า' }));
     expect(screen.getByRole('checkbox', { name: /ส่งงานไม่ครบ/ })).not.toBeChecked();
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe(
       '',
     );
   });
@@ -729,7 +729,7 @@ describe('GradeTab', () => {
       .filter((el) => el.classList.contains('comment-checkbox') && (el as HTMLInputElement).checked);
     expect(checkedBoxes).toHaveLength(0);
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('10');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe(
       '',
     );
   });
@@ -765,8 +765,8 @@ describe('GradeTab', () => {
     await screen.findByTestId('attachment-chip-8');
 
     // Start tab capture while count is 9
-    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
-    expect(screen.getByRole('button', { name: 'กำลังแคปหน้าจอ...' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอ' }));
+    expect(screen.getByRole('button', { name: 'กำลังแคป...' })).toBeDisabled();
 
     // While capture is in-flight, paste a 10th image -> count reaches 10
     const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'paste10.png', {
@@ -799,7 +799,7 @@ describe('GradeTab', () => {
     expect(screen.queryByText('file1.py')).not.toBeInTheDocument();
     expect(screen.getByText('9 ไฟล์')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอแท็บนี้' }));
+    await user.click(screen.getByRole('button', { name: 'แคปหน้าจอ' }));
     expect(await screen.findByText(/screenshot\.png/)).toBeInTheDocument();
     expect(screen.getByText('10 ไฟล์')).toBeInTheDocument();
     expect(screen.queryByTestId('attachment-chip-10')).not.toBeInTheDocument();
@@ -837,7 +837,7 @@ describe('GradeTab', () => {
     );
 
     const postToggle = screen.getByRole('checkbox', { name: 'โพสต์ทันที' });
-    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' });
+    const nextToggle = screen.getByRole('checkbox', { name: 'ไปคนถัดไป' });
     expect(postToggle).not.toBeChecked();
     expect(nextToggle).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
@@ -864,7 +864,7 @@ describe('GradeTab', () => {
     );
 
     expect(screen.getByRole('checkbox', { name: 'โพสต์ทันที' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'ไปคนถัดไปอัตโนมัติ' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'ไปคนถัดไป' })).toBeChecked();
     await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
@@ -984,17 +984,17 @@ describe('GradeTab', () => {
     expect(banner).toHaveTextContent(/ส่งช้า/);
     expect(banner).toHaveTextContent(/-1/);
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('4');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
 
     // Selecting a -2 comment stacks cleanly: 5 - 2 - 1 = 2
     await user.click(screen.getByRole('checkbox', { name: /ยังไม่ใช้ for/ }));
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('2');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe(
       'ยังไม่ใช้ for',
     );
 
     // 1-click exempt restores +1 -> score 3
-    await user.click(screen.getByRole('button', { name: 'ยกเว้นส่งช้า' }));
+    await user.click(screen.getByRole('button', { name: 'ยกเว้น' }));
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('3');
     expect(screen.getByRole('button', { name: /หัก -1 กลับ/ })).toBeInTheDocument();
 
@@ -1013,7 +1013,7 @@ describe('GradeTab', () => {
       />,
     );
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('4');
-    expect(screen.getByRole('button', { name: 'ยกเว้นส่งช้า' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ยกเว้น' })).toBeInTheDocument();
   });
 
   it('warns without auto-deducting when autoLatePenaltyEnabled is false and allows 1-click manual late deduction', async () => {
@@ -1045,7 +1045,7 @@ describe('GradeTab', () => {
 
     await user.click(screen.getByRole('button', { name: /หัก -2/ }));
     expect((screen.getByLabelText('คะแนน') as HTMLInputElement).value).toBe('8');
-    expect((screen.getByLabelText('ข้อความคอมเมนต์ที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('ข้อความที่จะกรอก') as HTMLTextAreaElement).value).toBe('');
   });
 
   it('supports mcp provider without API key, passes AbortSignal, and aborts in-flight evaluation on ล้างค่า', async () => {
@@ -1083,7 +1083,7 @@ describe('GradeTab', () => {
     await user.upload(fileInput, new File(['print(1)'], 'midterm.py', { type: 'text/x-python' }));
     await screen.findByText('midterm.py');
 
-    const sendBtn = screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' });
+    const sendBtn = screen.getByRole('button', { name: 'ตรวจด้วย Antigravity' });
     expect(sendBtn).toBeEnabled();
     await user.click(sendBtn);
 
@@ -1147,7 +1147,7 @@ describe('GradeTab', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
-    const sendBtn = screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' });
+    const sendBtn = screen.getByRole('button', { name: 'ตรวจด้วย Antigravity' });
     expect(sendBtn).toBeEnabled();
 
     await user.click(sendBtn);
@@ -1173,7 +1173,7 @@ describe('GradeTab', () => {
         })}
       />,
     );
-    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ตรวจด้วย Antigravity' })).toBeDisabled();
 
     // Switching student mid-fetch discards stale files and does NOT call onEvaluateAi
     let resolveSlowFetch!: (res: FetchClassroomFilesResult) => void;
@@ -1197,8 +1197,8 @@ describe('GradeTab', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
-    expect(screen.getByRole('button', { name: /กำลังดึงไฟล์จาก Classroom/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'ตรวจด้วย Antigravity' }));
+    expect(screen.getByRole('button', { name: /กำลังดึงไฟล์/ })).toBeDisabled();
 
     rerender(
       <GradeTab
@@ -1243,8 +1243,8 @@ describe('GradeTab', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
-    expect(screen.queryByRole('button', { name: /ตรวจต่อเนื่อง/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    expect(screen.queryByRole('button', { name: 'หยุดตรวจ' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
     expect(screen.getByTestId('action-notice')).toHaveTextContent(/กรอกคอมเมนต์|โพสต์ทันที/);
     expect(onFetch).not.toHaveBeenCalled();
 
@@ -1321,7 +1321,7 @@ describe('GradeTab', () => {
     });
 
     rerender(<GradeTab {...examProps} />);
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
 
     await waitFor(() => {
       expect(applyMock).toHaveBeenCalledTimes(1);
@@ -1354,7 +1354,7 @@ describe('GradeTab', () => {
       autoNextStudent: true,
     });
     expect(screen.getByTestId('action-notice')).toHaveTextContent('ตรวจต่อเนื่องครบทุกคนแล้ว');
-    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' })).toBeEnabled();
 
     // 3. Clicking หยุดตรวจต่อเนื่อง mid-fetch invalidates the epoch so late fetch never triggers onEvaluateAi
     let resolveLateFetch!: (res: FetchClassroomFilesResult) => void;
@@ -1375,8 +1375,8 @@ describe('GradeTab', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
-    await user.click(screen.getByRole('button', { name: 'หยุดตรวจต่อเนื่อง' }));
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
+    await user.click(screen.getByRole('button', { name: 'หยุดตรวจ' }));
 
     await act(async () => {
       resolveLateFetch({
@@ -1390,7 +1390,7 @@ describe('GradeTab', () => {
     });
 
     expect(evalAfterStop).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' })).toBeEnabled();
   });
 
   it('ignores spurious resetSignal while auto-loop is evaluating so the loop is not aborted', async () => {
@@ -1450,7 +1450,7 @@ describe('GradeTab', () => {
     });
 
     const { rerender } = render(<GradeTab {...props} />);
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
     await waitFor(() => expect(evalMock).toHaveBeenCalledTimes(1));
 
     // Spurious resetSignal mid-evaluation must NOT abort eval or stop auto-loop.
@@ -1522,7 +1522,7 @@ describe('GradeTab', () => {
     expect(trigger).toBeInTheDocument();
 
     // Type an unsaved extraNote, open drawer, press Escape -> extraNote preserved
-    const noteInput = screen.getByLabelText('หมายเหตุเพิ่มเติม (เฉพาะคนนี้)') as HTMLInputElement;
+    const noteInput = screen.getByLabelText('หมายเหตุเพิ่ม (เฉพาะคนนี้)') as HTMLInputElement;
     await user.type(noteInput, 'ตรวจซ้ำแล้ว');
     await user.click(trigger);
     expect(screen.getByRole('dialog', { name: 'ประวัติการตรวจ' })).toBeInTheDocument();
@@ -1534,7 +1534,7 @@ describe('GradeTab', () => {
     await user.click(screen.getByRole('button', { name: /AI ช่วยประเมิน/ }));
     const fileInput = screen.getByTestId('ai-file-input') as HTMLInputElement;
     await user.upload(fileInput, new File(['print(1)'], 'main.py', { type: 'text/x-python' }));
-    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ตรวจ' }));
     await waitFor(() => expect(onRecordGradingLog).toHaveBeenCalledTimes(1));
     expect(onRecordGradingLog.mock.calls[0][0]).toMatchObject({
       studentName: 'Atipat Aissara',
@@ -1599,7 +1599,7 @@ describe('GradeTab', () => {
       screen.getByTestId('ai-file-input') as HTMLInputElement,
       new File(['print(1)'], 'a.py', { type: 'text/x-python' }),
     );
-    await user.click(screen.getByRole('button', { name: 'ให้ AI ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ให้ AI ตรวจ' }));
     await waitFor(() => expect(slowAi).toHaveBeenCalledTimes(1));
 
     // Classroom switches to Student Beta while autoResetOnStudentChange is off (resetSignal unchanged)
@@ -1679,7 +1679,7 @@ describe('GradeTab', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
     await waitFor(() => expect(loopLogSpy).toHaveBeenCalledTimes(1));
     expect(loopLogSpy.mock.calls[0][0]).toMatchObject({
       studentName: 'Student Alpha',
@@ -1810,7 +1810,7 @@ describe('GradeTab', () => {
 
     expect(screen.getByTestId('existing-grade-pill')).toHaveTextContent('ตรวจแล้ว 9/10');
 
-    await user.click(screen.getByRole('button', { name: 'ส่งให้ Antigravity ประเมิน' }));
+    await user.click(screen.getByRole('button', { name: 'ตรวจต่อเนื่อง (Antigravity)' }));
     await waitFor(() => expect(evalMock).toHaveBeenCalledTimes(1));
 
     // Student 1 skipped via skipOnly without fetch/AI; Student 2 fetched, evaluated, filled, and logged.

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_LOCAL_BASE_URL,
@@ -10,9 +10,9 @@ import {
 } from '../../models';
 
 const GEMINI_MODEL_PRESETS = [
-  DEFAULT_GEMINI_MODEL,
-  'gemini-helium',
-  'gemini-4-neon',
+  { id: DEFAULT_GEMINI_MODEL, label: 'Flash-Lite (เร็ว/ประหยัด)' },
+  { id: 'gemini-helium', label: 'Helium (ทั่วไป)' },
+  { id: 'gemini-4-neon', label: 'Neon (แม่นสุด)' },
 ] as const;
 
 function areAiConfigsEqual(a: AiConfig, b: AiConfig): boolean {
@@ -47,10 +47,7 @@ export function AiSettingsSection({
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiConnectionTestResult | null>(null);
-  const [saveNotice, setSaveNotice] = useState<{
-    message: string;
-    tone: 'success' | 'error';
-  } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const testRequestSeqRef = useRef(0);
   const pendingWritesRef = useRef(0);
 
@@ -65,20 +62,15 @@ export function AiSettingsSection({
     });
   }, [aiConfig]);
 
-  const persistConfig = async (next: AiConfig, showSuccessNotice: boolean): Promise<void> => {
+  const persistConfig = async (next: AiConfig): Promise<void> => {
     pendingWritesRef.current += 1;
     let failed = false;
     try {
       await onUpdateAiConfig(next);
-      setSaveNotice(
-        showSuccessNotice ? { message: 'บันทึกการตั้งค่า AI แล้ว', tone: 'success' } : null,
-      );
+      setSaveError(null);
     } catch (err) {
       failed = true;
-      setSaveNotice({
-        message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่า AI ได้',
-        tone: 'error',
-      });
+      setSaveError(err instanceof Error ? err.message : 'บันทึกการตั้งค่า AI ไม่ได้');
     } finally {
       pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
       if (failed && pendingWritesRef.current === 0) {
@@ -93,17 +85,12 @@ export function AiSettingsSection({
     const next = { ...draftRef.current, [key]: value };
     draftRef.current = next;
     setDraft(next);
-    void persistConfig(next, false);
+    void persistConfig(next);
   };
 
   const handleProviderChange = (provider: AiProviderType) => {
     setTestResult(null);
     updateField('provider', provider);
-  };
-
-  const handleSaveSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    void persistConfig(draftRef.current, true);
   };
 
   const handleTestConnection = async () => {
@@ -118,7 +105,7 @@ export function AiSettingsSection({
       if (seq !== testRequestSeqRef.current) return;
       setTestResult({
         ok: false,
-        error: err instanceof Error ? err.message : 'ไม่สามารถทดสอบการเชื่อมต่อได้',
+        error: err instanceof Error ? err.message : 'ทดสอบการเชื่อมต่อไม่ได้',
       });
     } finally {
       if (seq === testRequestSeqRef.current) {
@@ -128,10 +115,10 @@ export function AiSettingsSection({
   };
 
   return (
-    <form className="card stack-sm" onSubmit={handleSaveSubmit}>
+    <div className="card stack-sm">
       <div>
-        <span className="field-label">ผู้ให้บริการ AI</span>
-        <div className="segmented-control" role="group" aria-label="ผู้ให้บริการ AI">
+        <span className="field-label">ตัวช่วย AI</span>
+        <div className="segmented-control" role="group" aria-label="ตัวช่วย AI">
           <button
             type="button"
             className={`segmented-btn${draft.provider === 'gemini' ? ' segmented-btn--active' : ''}`}
@@ -181,14 +168,14 @@ export function AiSettingsSection({
                 className="btn btn-secondary btn-sm"
                 onClick={() => setShowApiKey((prev) => !prev)}
               >
-                {showApiKey ? 'ซ่อนคีย์' : 'แสดงคีย์'}
+                {showApiKey ? 'ซ่อน' : 'แสดง'}
               </button>
             </div>
           </div>
 
           <div>
             <label htmlFor="ai-gemini-model" className="field-label">
-              Gemini Model
+              โมเดล Gemini
             </label>
             <input
               id="ai-gemini-model"
@@ -199,14 +186,15 @@ export function AiSettingsSection({
               onChange={(e) => updateField('geminiModel', e.target.value)}
             />
             <div className="preset-chips" role="group" aria-label="โมเดลแนะนำ">
-              {GEMINI_MODEL_PRESETS.map((model) => (
+              {GEMINI_MODEL_PRESETS.map((preset) => (
                 <button
-                  key={model}
+                  key={preset.id}
                   type="button"
-                  className={`preset-chip${draft.geminiModel === model ? ' preset-chip--active' : ''}`}
-                  onClick={() => updateField('geminiModel', model)}
+                  title={preset.id}
+                  className={`preset-chip${draft.geminiModel === preset.id ? ' preset-chip--active' : ''}`}
+                  onClick={() => updateField('geminiModel', preset.id)}
                 >
-                  {model}
+                  {preset.label}
                 </button>
               ))}
             </div>
@@ -214,30 +202,33 @@ export function AiSettingsSection({
         </div>
       ) : draft.provider === 'mcp' ? (
         <div className="stack-sm">
-          <div>
-            <label htmlFor="ai-mcp-url" className="field-label">
-              MCP Bridge URL
-            </label>
-            <input
-              id="ai-mcp-url"
-              type="url"
-              className="input"
-              placeholder={DEFAULT_MCP_BRIDGE_URL}
-              value={draft.mcpBridgeUrl ?? DEFAULT_MCP_BRIDGE_URL}
-              onChange={(e) => updateField('mcpBridgeUrl', e.target.value)}
-            />
+          <div className="tip-box">
+            ไม่ต้องใช้ API Key กดตรวจใน Side Panel แล้วพิมพ์ <code className="tip-code">ตรวจ</code>{' '}
+            ในแชต Antigravity
           </div>
 
-          <div className="tip-box">
-            ไม่ต้องใช้ API Key แคปภาพหรือแนบไฟล์แล้วกดส่ง จากนั้นพิมพ์{' '}
-            <code className="tip-code">ตรวจ</code> ในแชต Antigravity เพื่อตรวจและติ๊กคอมเมนต์ให้
-          </div>
+          <details className="advanced-disclosure">
+            <summary>ตั้งค่าพอร์ต (ขั้นสูง)</summary>
+            <div className="advanced-disclosure-body">
+              <label htmlFor="ai-mcp-url" className="field-label">
+                MCP Bridge URL
+              </label>
+              <input
+                id="ai-mcp-url"
+                type="url"
+                className="input"
+                placeholder={DEFAULT_MCP_BRIDGE_URL}
+                value={draft.mcpBridgeUrl ?? DEFAULT_MCP_BRIDGE_URL}
+                onChange={(e) => updateField('mcpBridgeUrl', e.target.value)}
+              />
+            </div>
+          </details>
         </div>
       ) : (
         <div className="stack-sm">
           <div>
             <label htmlFor="ai-local-url" className="field-label">
-              Local AI Base URL
+              ที่อยู่เซิร์ฟเวอร์
             </label>
             <input
               id="ai-local-url"
@@ -251,7 +242,7 @@ export function AiSettingsSection({
 
           <div>
             <label htmlFor="ai-local-format" className="field-label">
-              รูปแบบ API
+              โปรแกรมที่ใช้
             </label>
             <select
               id="ai-local-format"
@@ -259,33 +250,33 @@ export function AiSettingsSection({
               value={draft.localApiFormat}
               onChange={(e) => updateField('localApiFormat', e.target.value as LocalApiFormat)}
             >
-              <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+              <option value="openai">LM Studio / OpenAI (/v1/chat/completions)</option>
               <option value="ollama">Ollama (/api/chat)</option>
             </select>
           </div>
 
           <div>
             <label htmlFor="ai-local-model" className="field-label">
-              ชื่อโมเดล Local AI
+              ชื่อโมเดล
             </label>
             <input
               id="ai-local-model"
               type="text"
               className="input"
-              placeholder="เช่น qwen2.5vl หรือ gemma3"
+              placeholder="เช่น qwen3-vl:8b หรือ gemma3"
               value={draft.localModel}
               onChange={(e) => updateField('localModel', e.target.value)}
             />
           </div>
 
           <div className="tip-box">
-            <strong>Ollama บน Windows:</strong> ตั้งค่า{' '}
-            <code className="tip-code">OLLAMA_ORIGINS=*</code> แล้วรีสตาร์ท Ollama เพื่อไม่ให้ติด CORS
+            <strong>Ollama บน Windows:</strong> ตั้ง <code className="tip-code">OLLAMA_ORIGINS=*</code>{' '}
+            แล้วรีสตาร์ท Ollama
           </div>
         </div>
       )}
 
-      <div className="manage-form-actions" style={{ justifyContent: 'space-between' }}>
+      <div className="ai-footer-bar">
         <button
           type="button"
           className="btn btn-secondary"
@@ -294,9 +285,7 @@ export function AiSettingsSection({
         >
           {isTesting ? 'กำลังทดสอบ...' : 'ทดสอบการเชื่อมต่อ'}
         </button>
-        <button type="submit" className="btn btn-primary">
-          บันทึกการตั้งค่า AI
-        </button>
+        <span className="ai-autosave-hint">บันทึกอัตโนมัติ</span>
       </div>
 
       {testResult ? (
@@ -311,15 +300,15 @@ export function AiSettingsSection({
         </div>
       ) : null}
 
-      {saveNotice ? (
+      {saveError ? (
         <div
           data-testid="ai-save-notice"
-          role={saveNotice.tone === 'error' ? 'alert' : 'status'}
-          className={`notice-banner notice-banner--${saveNotice.tone}`}
+          role="alert"
+          className="notice-banner notice-banner--error"
         >
-          {saveNotice.message}
+          {saveError}
         </div>
       ) : null}
-    </form>
+    </div>
   );
 }

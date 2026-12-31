@@ -91,12 +91,12 @@ function getStatusPillInfo(status: ClassroomStatus): { label: string; tone: 'rea
     return { label: 'รีเฟรชหน้า Classroom', tone: 'fallback' };
   }
   if (status.onClassroom && (status.canFillGrade || status.canFillComment)) {
-    return { label: 'พร้อมกรอก (Classroom)', tone: 'ready' };
+    return { label: 'พร้อมกรอก', tone: 'ready' };
   }
   if (status.onClassroom) {
-    return { label: 'ไม่พบช่องกรอก (ใช้โหมด Copy)', tone: 'fallback' };
+    return { label: 'ไม่พบช่องกรอก', tone: 'fallback' };
   }
-  return { label: 'ไม่ได้อยู่หน้า Classroom (ใช้โหมด Copy)', tone: 'fallback' };
+  return { label: 'อยู่นอกหน้า Classroom', tone: 'fallback' };
 }
 
 interface CommentGroupSectionProps {
@@ -488,21 +488,11 @@ export function GradeTab({
     if (hasManualMaxScore && manualMaxScoreValue !== null) {
       return manualMaxScoreValue;
     }
-    if (
-      bank.preferences.autoDetectMaxScore &&
-      classroomStatus.detectedMaxScore !== null &&
-      classroomStatus.detectedMaxScore > 0
-    ) {
+    if (classroomStatus.detectedMaxScore !== null && classroomStatus.detectedMaxScore > 0) {
       return classroomStatus.detectedMaxScore;
     }
     return defaultMaxScore;
-  }, [
-    hasManualMaxScore,
-    manualMaxScoreValue,
-    bank.preferences.autoDetectMaxScore,
-    classroomStatus.detectedMaxScore,
-    defaultMaxScore,
-  ]);
+  }, [hasManualMaxScore, manualMaxScoreValue, classroomStatus.detectedMaxScore, defaultMaxScore]);
 
   const selectedComments = useMemo(
     () =>
@@ -835,7 +825,7 @@ export function GradeTab({
         const outcome = await onApplyToClassroom({
           score: null,
           commentText: '',
-          commentFillMode: bank.preferences.commentFillMode,
+          commentFillMode: 'append',
           autoPostComment: false,
           autoNextStudent: true,
           skipOnly: true,
@@ -1004,7 +994,7 @@ export function GradeTab({
         const outcome = await onApplyToClassroom({
           score: nextScore.score,
           commentText: nextCommentText,
-          commentFillMode: bank.preferences.commentFillMode,
+          commentFillMode: 'append',
           autoPostComment: requestedAutoPost,
           autoNextStudent: true,
         });
@@ -1185,7 +1175,7 @@ export function GradeTab({
       const outcome = await onApplyToClassroom({
         score: appliedScore,
         commentText: fillCommentEnabled ? previewText : '',
-        commentFillMode: bank.preferences.commentFillMode,
+        commentFillMode: 'append',
         autoPostComment: requestedAutoPost,
         autoNextStudent: Boolean(bank.preferences.autoNextStudent),
       });
@@ -1325,12 +1315,12 @@ export function GradeTab({
             <div className="late-banner" data-testid="late-banner" role="status">
               <span className="late-banner-text">
                 {latePenaltyPoints <= 0
-                  ? 'ส่งช้า (Done late)'
+                  ? 'ส่งช้า'
                   : isLatePenaltyApplied
-                    ? `ส่งช้า (Done late) • หัก -${latePenaltyPoints} คะแนน`
+                    ? `ส่งช้า • หัก -${latePenaltyPoints}`
                     : latePenaltyOverride === false
-                      ? 'ส่งช้า (Done late) • ยกเว้นแล้ว'
-                      : 'ส่งช้า (Done late) • ยังไม่หักคะแนน'}
+                      ? 'ส่งช้า • ยกเว้นแล้ว'
+                      : 'ส่งช้า • ยังไม่หัก'}
               </span>
               {latePenaltyPoints > 0 ? (
                 <button
@@ -1339,7 +1329,7 @@ export function GradeTab({
                   onClick={() => setLatePenaltyOverride(!isLatePenaltyApplied)}
                 >
                   {isLatePenaltyApplied
-                    ? 'ยกเว้นส่งช้า'
+                    ? 'ยกเว้น'
                     : latePenaltyOverride === false
                       ? `หัก -${latePenaltyPoints} กลับ`
                       : `หัก -${latePenaltyPoints}`}
@@ -1355,6 +1345,7 @@ export function GradeTab({
           onToggleExpanded={handleToggleAiPanel}
           attachments={attachments}
           canAutoFetch={canAutoFetch}
+          willAutoLoop={Boolean(bank.preferences.autoNextStudent && canAutoFetch)}
           isCapturing={isCapturing}
           isFetchingFiles={isFetchingFiles}
           isEvaluating={isEvaluating}
@@ -1617,13 +1608,13 @@ export function GradeTab({
 
         <div>
           <label htmlFor="grade-extra-note" className="field-label">
-            หมายเหตุเพิ่มเติม (เฉพาะคนนี้)
+            หมายเหตุเพิ่ม (เฉพาะคนนี้)
           </label>
           <input
             id="grade-extra-note"
             type="text"
             className="input"
-            placeholder="พิมพ์ข้อความสั้นๆ เพิ่มเฉพาะนักเรียนคนนี้..."
+            placeholder="พิมพ์เพิ่มเฉพาะคนนี้..."
             value={extraNote}
             onChange={(e) => setExtraNote(e.target.value)}
           />
@@ -1633,8 +1624,8 @@ export function GradeTab({
           <div className="preview-header">
             <label htmlFor="grade-comment-preview" className="field-label">
               {fillCommentEnabled
-                ? 'ข้อความคอมเมนต์ที่จะกรอก'
-                : 'ข้อความคอมเมนต์ (ปิดส่งคอมเมนต์ กรอกเฉพาะคะแนน)'}
+                ? 'ข้อความที่จะกรอก'
+                : 'ปิดส่งคอมเมนต์ (กรอกเฉพาะคะแนน)'}
             </label>
             {isPreviewCustom ? (
               <button
@@ -1645,7 +1636,7 @@ export function GradeTab({
                   setCustomPreviewText('');
                 }}
               >
-                ซิงก์จากรายการที่เลือก
+                ใช้ตามที่ติ๊ก
               </button>
             ) : null}
           </div>
@@ -1653,7 +1644,7 @@ export function GradeTab({
             id="grade-comment-preview"
             rows={fillCommentEnabled ? 3 : 1}
             className={`textarea${fillCommentEnabled ? '' : ' textarea--muted'}`}
-            placeholder="เลือกคอมเมนต์ด้านบน หรือพิมพ์ข้อความที่ต้องการ..."
+            placeholder="เลือกคอมเมนต์ด้านบน หรือพิมพ์เอง..."
             value={previewText}
             onChange={(e) => {
               setIsPreviewCustom(true);
@@ -1675,7 +1666,7 @@ export function GradeTab({
         <div className="dock-toggles">
           <label
             className="switch-row switch-row--compact"
-            title="เอาออกเพื่อกรอกเฉพาะคะแนนโดยไม่ส่งคอมเมนต์ (เหมาะสำหรับสอบ)"
+            title="เอาออกเพื่อกรอกเฉพาะคะแนน (เหมาะสำหรับสอบ)"
           >
             <input
               type="checkbox"
@@ -1686,7 +1677,7 @@ export function GradeTab({
           </label>
           <label
             className={`switch-row switch-row--compact${fillCommentEnabled ? '' : ' switch-row--disabled'}`}
-            title="กด Post คอมเมนต์อัตโนมัติ (ไม่กด Return)"
+            title="กด Post คอมเมนต์ทันที (ไม่กดส่งคืน)"
           >
             <input
               type="checkbox"
@@ -1698,14 +1689,14 @@ export function GradeTab({
           </label>
           <label
             className="switch-row switch-row--compact"
-            title="กรอกเสร็จแล้วกดไปนักเรียนคนถัดไปอัตโนมัติ (ไม่กด Return)"
+            title="กรอกเสร็จแล้วไปคนถัดไปทันที (ไม่กดส่งคืน)"
           >
             <input
               type="checkbox"
               checked={Boolean(bank.preferences.autoNextStudent)}
               onChange={(e) => onToggleAutoNextStudent?.(e.target.checked)}
             />
-            <span>ไปคนถัดไปอัตโนมัติ</span>
+            <span>ไปคนถัดไป</span>
           </label>
         </div>
 
