@@ -15,7 +15,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["chrome", "node"]
+    "types": ["chrome", "node", "vite/client", "@testing-library/jest-dom/vitest"]
   },
-  "include": ["src", "vite.config.ts", "vite.content.config.ts", "vitest.config.ts"]
+  "include": ["src", "vite.config.ts"]
 }
